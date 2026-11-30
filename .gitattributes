@@ -1,2 +1,4 @@
 # Shell entry points are executed on POSIX and must keep LF endings.
 *.sh text eol=lf
+# Windows batch files must keep CRLF endings for cmd.exe.
+*.bat text eol=crlf

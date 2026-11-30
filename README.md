@@ -83,6 +83,7 @@ docs/AVSCUDA_PORT_SPEC.md      # AvsCUDA family map + batch status (18/18 ported
 docs/RIG_HANDOFF_AVSCUDA_CONDITIONAL.md  # device-run handoff for the 2 float RIG-VERIFY reductions
 docs/MASKTOOLS_PORT_SPEC.md    # masktools CUDA surface (5/5) + the 16-bit LUT defect
 docs/NNEDI3_PORT_SPEC.md       # NNEDI3 6-kernel census + batch verification records
+docs/WINDOWS_BUILD.md          # Windows host-plugin build environment (VS/SDK detection)
 docs/PERF_NOTES.md             # static perf pass: work-group contracts, atomics, vectorization
 src/opencl/masktools/kernels/  # OpenCL kernel sources: masktools fill/copy/LUT
 src/opencl/nnedi3/kernels/     # OpenCL kernel sources: NNEDI3 pad/prescreen/compute
@@ -352,6 +353,10 @@ make test        # structural .cl lint + CPU-ref + 8/16-bit + motion cross-check
 and parsed through `lint/oc_shim.h`) to catch syntax/typo errors before the
 rig's OpenCL compiler is available. This is a structural check only; real
 OpenCL semantics are validated on a device.
+
+Windows host-plugin builds use `src/host/plugin/build_host_*.bat`; their shared
+`build_env.bat` auto-detects Visual Studio, AviSynth+ and OpenCL SDKs. See
+`docs/WINDOWS_BUILD.md` for the environment variables and SDK layout.
 
 Expected output:
 
