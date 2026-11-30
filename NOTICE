@@ -1,0 +1,34 @@
+# Third-party notices and provenance
+
+This repository is an OpenCL port of filters from
+[`rigaya/AviSynthCUDAFilters`](https://github.com/rigaya/AviSynthCUDAFilters)
+(commit `68aef6e9b8a63d0dceb8e7f68b52b27431aa361f9`), itself a fork of
+[`nekopanda/AviSynthCUDAFilters`](https://github.com/nekopanda/AviSynthCUDAFilters).
+The port-specific code is distributed as a whole under
+GPL-2.0-or-later; see `LICENSE`.
+
+| Component | Upstream / origin | License |
+|---|---|---|
+| KTGMC | `KTGMC/` in `rigaya/AviSynthCUDAFilters`; QTGMC by Vit, based on TempGaussMC by Didée | GPL-2.0-or-later |
+| KNNEDI3 | `NNEDI3/` submodule, `rigaya/NNEDI3` @ `01931aa6624c51ca06553e9f4dcac8a70e24cf58`; original nnedi3 by Kevin Stone, later changes by JPSDR, rigaya and Nekopanda | GPL-2.0-or-later |
+| KFM | `KFM/` in `rigaya/AviSynthCUDAFilters` | MIT |
+| AvsCUDA | `AvsCUDA/` in `rigaya/AviSynthCUDAFilters`; AviSynth code copyright Ben Rudiak-Gould et al. | GPL-2.0-or-later |
+| GRunT | `GRunT/` and `third_party/grunt/`; GRunT by Gavino, based on AviSynth code | GPL-2.0-or-later |
+| masktools | `rigaya/masktools` @ `24ba826a0021f5f3c0fbcc07e663a732b7bc048d`; original masktools by Mathieu Monnier, with contributions from Victor Efimov, Ferenc Pintér, Kurosu, mg262, Didée, mf, vectrangle and tsp | MIT |
+
+The MIT text for KFM/masktools-derived portions is reproduced in
+`LICENSES/MIT.txt`; the original copyright notices must be retained when
+redistributing those portions. The GPL-2.0 text is in `LICENSE`.
+
+## Notes
+
+- The upstream `README.md` describes KTGMC, KNNEDI3, AvsCUDA and GRunT as
+  “GPL” without a version. This repository uses GPL-2.0-or-later because the
+  explicit GPL headers in AvsCUDA, GRunT and the NNEDI3 source say “version 2
+  of the License, or (at your option) any later version”.
+- Upstream files outside the listed component directories (for example
+  `googletest`, CUDA runtime headers, or AviSynth SDK headers) are not part of
+  this repository unless explicitly vendored under `third_party/`.
+- This notice is provenance information, not legal advice. Redistributors are
+  responsible for preserving all applicable copyright and license notices and
+  for complying with the GPL.

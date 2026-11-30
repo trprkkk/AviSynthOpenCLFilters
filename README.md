@@ -646,8 +646,18 @@ Python matrix: 33 runners PASS, `audit_inventory.py` OK.
 
 ## Licensing
 
-The ported kernels are derived from `rigaya/AviSynthCUDAFilters`, which is a fork
-of `nekopanda/AviSynthCUDAFilters`. Per that repository's README the KTGMC code
-is **GPL** (KFM is MIT). Derived code should therefore be distributed under the
-same terms as the upstream KTGMC sources. Confirm against the exact upstream
-`LICENSE` before any release; this repo currently carries no license by default.
+This repository is distributed as a whole under **GPL-2.0-or-later**; see
+[`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+- KTGMC, KNNEDI3, AvsCUDA and GRunT are GPL-2.0-or-later.
+- KFM and masktools-derived code is MIT; the original MIT notice is retained in
+  [`LICENSES/MIT.txt`](LICENSES/MIT.txt).
+- `third_party/grunt` is vendored verbatim under GPL-2.0-or-later.
+- The combined distribution is GPL-2.0-or-later. The MIT notices are retained
+  for the MIT-derived portions.
+
+The upstream `README.md` describes the GPL components as “GPL” without a
+version. This repository uses GPL-2.0-or-later because the explicit GPL headers
+in AvsCUDA, GRunT and the NNEDI3 source specify “version 2 of the License, or
+(at your option) any later version”. Redistributors must preserve the upstream
+notices and comply with the GPL.
