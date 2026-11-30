@@ -401,7 +401,9 @@ kernel void kt_search_column(
         /* writeback (line 839): final MV into the own region slot.  The
          * CUDA __threadfence + atomicExch(&prog[blkx], blky) publish is
          * replaced by the host's ordered dispatch (file header). */
-        int2 best = (int2)(rx[0], ry[0]);
+        int2 best;
+        best.x = rx[0];
+        best.y = ry[0];
         vrow[blkIdx] = best;
     }
 }

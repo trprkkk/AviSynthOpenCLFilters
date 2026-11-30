@@ -171,7 +171,7 @@ def main():
                     os.path.join(REPO, "sim", "ktgmc_weight_ref.cpp"),
                     "-o", WREF_BIN], check=True)
     out = subprocess.run([WREF_BIN], input="\n".join(lines + mf_lines) + "\n",
-                         capture_output=True, text=True).stdout.splitlines()
+                         stdout=subprocess.PIPE, universal_newlines=True).stdout.splitlines()
     mism = sum(1 for e, g in zip(exp, out) if e != g)
     ok = mism == 0 and len(exp) == len(out)
     print(f"motion-core weight helpers + most_freq tie-break: "

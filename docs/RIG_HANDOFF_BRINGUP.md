@@ -26,17 +26,14 @@ findings a rig must act on, and the order to do things in.
   masktools 6, nnedi3 6.
 - **33 verification runners** (`python/run_*.py`) + **33 CPU mirrors**
   (`sim/*.cpp`) wired into `make test`. Current state: **34 PASS, 0 FAIL**;
-  `./lint/lint_opencl.sh` → **42 checks, 0 failures** (was 44 before the
-  2026-10-28 deletions of the emptied `kfm_deblock_rig.cl` and of the
-  graduated `ktgmc_degrain_rig.cl`; its two kernels now live in
-  `ktgmc_motion.cl`).
+  `./lint/lint_opencl.sh` → **44 checks, 0 failures**.
 - These numbers are re-checked automatically by `lint/audit_inventory.py`
   (part of `make test`), so if this section ever disagrees with the tree the
   build fails rather than quietly misleading you.
-- Nothing in the repo has ever run on a real device. `make test` proves
-  *algorithm* bit-exactness against independent goldens; it cannot prove
-  the OpenCL C compiles on a vendor compiler, the launch geometry, or the
-  host buffer ABI.
+- Device runs exist but their harnesses and logs are external to this
+  checkout (`rig/` outside the repo; see §9). `make test` proves *algorithm*
+  bit-exactness against independent goldens; it cannot prove the OpenCL C
+  compiles on a vendor compiler, the launch geometry, or the host buffer ABI.
 - **Five items below (§2) are rig-actionable findings, not chores.** Read
   §2 before writing any harness — two of them are ABI issues that a naive
   harness would silently paper over, and one is an upstream defect you must

@@ -182,31 +182,54 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
   set_target_properties(test_kfm_noiseclip PROPERTIES CXX_STANDARD 17)
 endif()
 
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(NOT Python3_FOUND)
+  set(Python3_EXECUTABLE python3)
+endif()
+
 enable_testing()
-add_test(NAME ktgmc_validation
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_validation.py)
-add_test(NAME ktgmc_motion_core
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_motion_core.py)
-add_test(NAME ktgmc_mv_aux
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_mv_aux.py)
-add_test(NAME ktgmc_mv_interp
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_mv_interp.py)
-add_test(NAME ktgmc_mv_mean
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_mv_mean.py)
-add_test(NAME ktgmc_mv_searchprep
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_mv_searchprep.py)
-add_test(NAME ktgmc_mv_io
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_mv_io.py)
-add_test(NAME ktgmc_mv_rb2b
-         COMMAND ${CMAKE_COMMAND} -E env
-                 python3 ${CMAKE_SOURCE_DIR}/python/run_mv_rb2b.py)
+function(add_python_test name script)
+  add_test(NAME ${name}
+           COMMAND ${CMAKE_COMMAND} -E env
+                   ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/${script})
+endfunction()
+
+# Keep this list in sync with the Makefile's `test` target.
+add_python_test(ktgmc_validation python/run_validation.py)
+add_python_test(ktgmc_motion_core python/run_motion_core.py)
+add_python_test(ktgmc_mv_aux python/run_mv_aux.py)
+add_python_test(ktgmc_mv_interp python/run_mv_interp.py)
+add_python_test(ktgmc_mv_mean python/run_mv_mean.py)
+add_python_test(ktgmc_mv_searchprep python/run_mv_searchprep.py)
+add_python_test(ktgmc_mv_search python/run_mv_search.py)
+add_python_test(ktgmc_mv_io python/run_mv_io.py)
+add_python_test(ktgmc_mv_rb2b python/run_mv_rb2b.py)
+add_python_test(ktgmc_mv_rb2b_pad python/run_mv_rb2b_pad.py)
+add_python_test(ktgmc_mv_degrain python/run_mv_degrain.py)
+add_python_test(kfm_deband python/run_kfm_deband.py)
+add_python_test(kfm_edgelevel python/run_kfm_edgelevel.py)
+add_python_test(kfm_temporalnr python/run_kfm_temporalnr.py)
+add_python_test(kfm_mergestatic python/run_kfm_mergestatic.py)
+add_python_test(kfm_filterbase python/run_kfm_filterbase.py)
+add_python_test(kfm_noiseclip python/run_kfm_noiseclip.py)
+add_python_test(kfm_deblock python/run_kfm_deblock.py)
+add_python_test(kfm_deblock_qp python/run_kfm_deblock_qp.py)
+add_python_test(kfm_deblock_aux python/run_kfm_deblock_aux.py)
+add_python_test(kfm_combinganalyze python/run_kfm_combinganalyze.py)
+add_python_test(kfm_decombeucf python/run_kfm_decombeucf.py)
+add_python_test(avscuda_merge python/run_avscuda_merge.py)
+add_python_test(avscuda_filters python/run_avscuda_filters.py)
+add_python_test(avscuda_convert python/run_avscuda_convert.py)
+add_python_test(avscuda_conditional python/run_avscuda_conditional.py)
+add_python_test(avscuda_resample python/run_avscuda_resample.py)
+add_python_test(nnedi3_pad python/run_nnedi3_pad.py)
+add_python_test(nnedi3_prescreen python/run_nnedi3_prescreen.py)
+add_python_test(nnedi3_compute python/run_nnedi3_compute.py)
+add_python_test(masktools_lut python/run_masktools_lut.py)
+add_python_test(mv_calc_all_sad python/run_mv_calc_all_sad.py)
+add_python_test(mv_prepare python/run_mv_prepare.py)
+add_python_test(inventory_audit lint/audit_inventory.py)
+
 # Structural parse lint of the .cl kernels (real C parse via lint/oc_shim.h;
 # gcc would otherwise treat .cl as a linker input and skip it). Needs gcc/bash.
 add_test(NAME ktgmc_cl_lint

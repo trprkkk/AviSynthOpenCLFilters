@@ -27,7 +27,7 @@
  * That is a CUDA-specific hardware-division nuance with no OpenCL equivalent;
  * OpenCL `/` mirrors the CPU reference, so ALG-VERIFIED is against that.  A rig
  * comparing against the literal CUDA __global__ output would need
- * `-cl-fp32-correctly-rounded-enabled` (best-effort) and is a // RIG-VERIFY
+ * `-cl-fp32-correctly-rounded-divide-sqrt` (best-effort) and is a // RIG-VERIFY
  * item — the difference is at most a couple of ulp, not an algorithm change.
  *
  * DEVICE RECORD (2026-10-28, rig/dev_kfm1.py + rig/probe_fdiv2.py, NVIDIA

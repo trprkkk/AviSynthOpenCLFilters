@@ -342,7 +342,7 @@ the super-sampled pyramid frame over the ALG-VERIFIED `ktgmc_simple.cl` /
 `ktgmc_motion.cl` kernels (pel-upscale wiener pair for sharp levels, separable/
 fused RB2B 1:2 downsamplers for coarse levels, frame padding kernels, pyramid
 cached per source frame). 33 headless cases / 31 frame checks, every plane of
-the produced super frame vs an in-exe CPU reference (pel 1/2/4 x sharp on/off x
+the produced super frame vs an in-exe CPU reference (pel 1/2 x sharp on/off x
 rfilter x chroma, P16 + 8-bit); a replication-border mutation fails every case.
 Uses new SVM (`clSVMAlloc`) staging in `src/host/ocl_host.*` (interior
 sub-buffer origins unreliable on this driver). Documented deviations: SVM

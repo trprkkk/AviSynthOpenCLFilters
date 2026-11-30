@@ -22,9 +22,9 @@ the source of truth and are machine-checked by `lint/audit_inventory.py`.
 > 3. The spec for whatever family you touch (`docs/*_PORT_SPEC.md`).
 >
 > **Current state (verify, don't trust):** run `make test` and
-> `./lint/lint_opencl.sh`. You should see 33 PASS / 0 FAIL, 46 lint checks /
-> 0 failures, and `audit: OK`. 168 OpenCL kernels, 32 runners, 32 CPU
-> mirrors. If those numbers differ, the audit will tell you what moved.
+> `./lint/lint_opencl.sh`. You should see 33 runners PASS / 0 FAIL, 44 lint
+> checks / 0 failures, and `audit: OK`. 169 OpenCL kernels, 33 runners, 33
+> CPU mirrors. If those numbers differ, the audit will tell you what moved.
 >
 > **What is already proven — do not redo it.** Every kernel marked
 > `// ALG-VERIFIED` has a scalar CPU mirror in `sim/` plus an *independent*
@@ -98,8 +98,8 @@ the source of truth and are machine-checked by `lint/audit_inventory.py`.
 > Continuing the OpenCL port of `rigaya/AviSynthCUDAFilters` in
 > `trprkkk/AviSynthOpenCLFilters`. Start at `docs/RIG_HANDOFF_BRINGUP.md` (§2 =
 > findings to act on, §2.7 = definition of done, §3 = order). Verify state
-> with `make test` (expect 33 PASS, `audit: OK`) and `./lint/lint_opencl.sh`
-> (46/0).
+> with `make test` (expect 33 runners PASS, `audit: OK`) and
+> `./lint/lint_opencl.sh` (44/0).
 >
 > Non-negotiable method: a kernel graduates only with a `-ffp-contract=off`
 > CPU mirror in `sim/` **and** an independent Python golden in `python/`

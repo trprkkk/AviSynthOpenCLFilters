@@ -81,7 +81,7 @@ def main():
         srcp = 2 * nw + rng.choice([0, 0, 2, 5, 9])
         maxv = rng.choice([255, 255, 65535])
         src = [rng.randint(0, maxv) for _ in range(srcp * 2 * nh)]
-        nums = [nw, nh, srcp, W := (nw + 2 * hpad), hpad, vpad] + src
+        nums = [nw, nh, srcp, nw + 2 * hpad, hpad, vpad] + src
         got = run_mirror(nums)
         exp = golden(nw, nh, srcp, src, hpad, vpad)
         total += 1

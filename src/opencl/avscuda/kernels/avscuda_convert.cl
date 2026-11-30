@@ -30,6 +30,10 @@
  *   disable FP contraction for bit-exactness.
  * ==========================================================================*/
 
+/* Host build contract: unfused float32 is required for the bit-exact
+ * goldens (docs/RIG_HANDOFF_BRINGUP.md section 9.3). */
+#pragma OPENCL FP_CONTRACT OFF
+
 #ifndef PX
 #error "compile with -DPX=uchar|-DPX=ushort and -DPX_MAX=255|65535"
 #endif

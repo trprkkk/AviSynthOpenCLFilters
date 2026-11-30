@@ -98,7 +98,7 @@ Makefile                       # make test  (no OpenCL required)
 
 ## Port status
 
-- `ktgmc_simple.cl`: 25 per-plane KTGMC kernels — **bit-for-bit validated**
+- `ktgmc_simple.cl`: 26 per-plane KTGMC kernels — **bit-for-bit validated**
   (8/16-bit) via CPU + Python references (`make test` PASS). KGaussResize
   needs no new kernels (same `kt_resample_h/v` at fir 8/9); its gaussian
   program builder + fir-8/9 planes/tables are covered by `run_validation.py`.
@@ -527,7 +527,7 @@ super-sampled pyramid frame around the ALG-VERIFIED `ktgmc_simple.cl` /
 separable/fused RB2B 1:2 downsamplers (`kt_rb2b_bilinear_filtered[_with_pad]`)
 for coarse levels, and the frame padding kernels (`kt_copy_pad` CUDA-reflection
 form), with the pyramid cached per source frame. Verified headless by
-`test_ktgmc_super.cpp` (real AviSynth+ 3.7.3 autoload; pel 1/2/4 x sharp
+`test_ktgmc_super.cpp` (real AviSynth+ 3.7.3 autoload; pel 1/2 x sharp
 on/off x rfilter variants x chroma on/off, P16 + 8-bit; every plane of the
 produced super frame vs an in-exe CPU reference; a replication-border mutation
 fails every case, so the reference discriminates): 33 cases / 31 frame checks
@@ -617,6 +617,12 @@ registration + end-to-end super→analyse→compensate/degrain chain): 45 cases 
 0 failures. Build with `build_host_compensate.bat`. The full KTGMC motion
 pipeline (KMSuperOCL → KMAnalyseOCL → KMCompensateOCL/KMDegrain1OCL/KMDegrain2OCL)
 is now complete — all three motion host plugins ship.
+
+Two scope notes remain: the 16-bit KMCompensate/KMDegrain path is implemented
+but not covered by the headless verifier (`NI3` in the plugin header), and the
+upstream diagnostic/convert helpers `KMSuperCheck`, `KMAnalyzeCheck`,
+`KMAnalyzeCheck2`, `KMVReplaceWithMV`, `MVReplaceWithKMV` and `KMPartialSuper`
+are not ported. `partial` input is rejected explicitly.
 
 ## 2026-11-07 — KMCompensate/KMDegrain host-seam audit fixes
 

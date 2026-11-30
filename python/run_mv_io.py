@@ -19,7 +19,8 @@ def build():
 
 def run(mode_args, input_text):
     p = subprocess.run([BIN] + [str(a) for a in mode_args],
-                       input=input_text, capture_output=True, text=True, check=True)
+                       input=input_text, stdout=subprocess.PIPE,
+                       universal_newlines=True, check=True)
     return [line.split() for line in p.stdout.splitlines()]
 
 

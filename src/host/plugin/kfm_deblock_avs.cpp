@@ -695,6 +695,12 @@ public:
         bits = vi.BitsPerComponent();
         px = vi.ComponentSize();
 
+        // g_deblock_offset has 127 entries and is only valid for quality <= 6;
+        // reject larger values before computing 1 << quality (negative or
+        // huge shifts are also undefined behavior).
+        if (quality_ < 0 || quality_ > 6)
+            env->ThrowError("[KDeblockOCL] quality must be in 0..6");
+
         const float W = 5;
         thresh_a = (qp_thresh + W) / (2 * W);
         thresh_b = (W * W - qp_thresh * qp_thresh) / (2 * W);

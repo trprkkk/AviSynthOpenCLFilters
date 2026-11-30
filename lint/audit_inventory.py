@@ -55,7 +55,7 @@ def main():
         if r.replace('\\', '/') not in wired:
             problems.append(f"runner not wired into make test: {r}")
     for r in sorted(wired):
-        if not os.path.exists(r.replace('/', '\\')):
+        if not os.path.exists(r):
             problems.append(f"Makefile runs a missing runner: {r}")
 
     # 2. mirrors referenced

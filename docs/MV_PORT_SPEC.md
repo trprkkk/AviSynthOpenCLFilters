@@ -323,7 +323,7 @@ concise step-by-step recipe for the follow-up agent / rig lives in
 
 So the isolated, per-output deterministic MV kernels are complete
 (24 in `ktgmc_motion.cl` — including the graduated `kt_prepare_degrain` /
-`kt_prepare_compensate` pair — plus 25 in `ktgmc_simple.cl`), and `kt_calc_all_sad`
+`kt_prepare_compensate` pair — plus 26 in `ktgmc_simple.cl`), and `kt_calc_all_sad`
 extends the set into the first block-level (MV + super-frame) kernel.
 Finishing KTGMC from here means assembling the `SearchBatchData` + super-frame
 layout on a real rig (see `docs/HOST_CONTRACT.md`) and then porting/validating

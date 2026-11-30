@@ -126,7 +126,7 @@ Two fidelity notes (host / device seams):
   equivalent; it can differ from correctly-rounded division only at a rounding
   boundary. OpenCL `/` mirrors the CPU reference (which is what ALG-VERIFIED
   checks against); a rig comparing against literal CUDA device output would need
-  `-cl-fp32-correctly-rounded-enabled` (best effort) and is a `// RIG-VERIFY`
+  `-cl-fp32-correctly-rounded-divide-sqrt` (best effort) and is a `// RIG-VERIFY`
   item (~ulp-level, not algorithmic).
 
 ### `MergeStatic.cu` kernels (kf_compare_frames / kf_min_frames /
@@ -554,7 +554,7 @@ layouts, the 1/3-fold constant, unwritten flag borders).
   the 7 reductions in kfm_decombeucf.cl). Deblock QPClip is a pure
   host/props filter with no device kernel
   (FrameType is CPU-only); ShowQP's kernel `kl_scale_qp` is transcribed
-  (`kf_scale_qp`, `// RIG-VERIFY`), its frame-assembly is host.
+  (`kf_scale_qp`, `// ALG-VERIFIED`), its frame-assembly is host.
 - `KFMFilterBase.cu` is now fully ported: `kl_copy_pad`/`kl_copy_pad_2plane`
   (also backing `KFMPad`) and `kl_max_extend_blocks_h/v` are `kf_copy_pad` /
   `kf_copy_pad_2plane` / `kf_max_extend_blocks_h/v` above, completing the
