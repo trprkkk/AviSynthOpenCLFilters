@@ -27,7 +27,7 @@ Python golden for validation.
 
 | Family | Kernels | Status | Remaining caveats |
 |---|---:|---|---|
-| **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is covered by the headless P16 cases; diagnostic/convert helpers such as `KMSuperCheck` are not ported |
+| **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is covered by the headless P16 cases; the `Kernel.cu` utility filters and diagnostic helpers are not host-wrapped (`docs/HOST_COVERAGE.md`) |
 | **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock and CombingAnalyze/DecombeUCF host plugins shipped | Host-only filters are listed with reasons in `docs/HOST_COVERAGE.md` |
 | **KNNEDI3** | 6 | All 6 device kernels ported and ALG-VERIFIED | Integer pixels and float bits are compared exactly; only NaN payload bits are exempt |
 | **AvsCUDA** | 43 | 18/18 device-kernel templates ported; 2 float Conditional reductions are RIG-COMPARED only | Sandbox goldens are bit-exact; the two device-side float reductions remain tolerance-based by design |
@@ -54,6 +54,11 @@ instantiations. `batch > 1` and `partial` input are rejected explicitly.
 applied. The 16-bit path is exercised by the verifier's P16 compensate and
 zero-weight degrain cases, which compare against an independent overlap model
 (upstream's unrounded 16-bit `>>11` tail included).
+
+The 25 utility filters in `upstream/KTGMC/Kernel.cu` (for example
+`KRemoveGrain`, `KRepair`, `KGaussResize`, `KMerge*`, `KCopy`) have ported
+per-plane kernels in `ktgmc_simple.cl`, but this repository does not ship
+AviSynth+ host wrappers for them. See `docs/HOST_COVERAGE.md`.
 
 ### KFM
 
@@ -130,9 +135,10 @@ CMake covers the optional OpenCL harnesses, GRunT (Windows only), all 10 host
 plugins (KEdgeLevel, KTemporalNR, KDeband, MergeStatic, KNoiseClip, KDeblock,
 Analyze, KTGMC Super/Analyse/Compensate) and their headless verification
 exes, plus the Python test suite. CTest registers the 33 runners, the
-inventory audit, the lint test and the optional OpenCL smoke test. Host
-targets are device-required at run time, so they are built but not registered
-as CTest cases.
+inventory audit, the optional OpenCL smoke test and (on POSIX) the bash-based
+`.cl` lint. Host targets are device-required at run time, so they are built
+but not registered as CTest cases. On Windows, run the lint through WSL/Git
+Bash or `make test` rather than CTest.
 
 The embedded kernel headers are emitted as several adjacent raw-string
 literals so the VS2022 19.44 toolset (16 KB single-literal limit) can build

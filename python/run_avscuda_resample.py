@@ -10,10 +10,17 @@ accumulation is bit-exact unfused float32, emulated per-op in the golden.
 Run:  python3 python/run_avscuda_resample.py
 """
 import math
-import os, random, struct, subprocess, tempfile, sys
+import os, platform, random, struct, subprocess, tempfile, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(tempfile.gettempdir(), "avscuda_resample_ref")
+
+# On x86, force scalar SSE math even for 32-bit MinGW builds: x87 excess
+# precision otherwise makes the mirror's float32 rounding differ by ULPs.
+GXX_ARCH = (["-msse2", "-mfpmath=sse"]
+            if platform.machine().lower() in
+            ("amd64", "x86_64", "i386", "i486", "i586", "i686", "x86")
+            else [])
 
 
 def run_mirror(nums):
@@ -84,7 +91,8 @@ PAYNAN = 0x7FC00001  # non-canonical NaN payload (int paths only)
 
 
 def main():
-    subprocess.run(["g++", "-O2", "-std=gnu++17", "-Wl,--allow-multiple-definition", "-ffp-contract=off", "-w",
+    subprocess.run(["g++", "-O2", "-std=gnu++17", "-Wl,--allow-multiple-definition", "-ffp-contract=off",
+                    *GXX_ARCH, "-w",
                     os.path.join(REPO, "sim", "avscuda_resample_ref.cpp"),
                     "-o", BIN], check=True)
     rng = random.Random(105)

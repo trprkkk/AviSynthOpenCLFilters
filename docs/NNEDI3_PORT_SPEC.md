@@ -145,7 +145,9 @@ including the two claims this port rests on (the reduction tree and
    `result * (1/qual)` per written pixel, and the golden compares it
    **bit-for-bit** (integer pixels exact, float bits exact; only NaN payload
    bits are exempt because invalid-op results are libm/CRT-dependent). There
-   is no ULP or relative-epsilon allowance in this runner. This
+   is no ULP or relative-epsilon allowance in this runner. On x86 the runner
+   compiles the mirror with `-msse2 -mfpmath=sse` so 32-bit MinGW/x87 builds
+   use the same float32 rounding as the golden. This
    immediately exposed two genuine golden bugs: (a) the int reduction was
    going through the float tree helper, silently rounding `sumsq` above
    2^24, and (b) the golden multiplied by the raw `rng.uniform` doubles

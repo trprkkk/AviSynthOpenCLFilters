@@ -59,6 +59,8 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
     add_custom_command(
       OUTPUT ${KEL_CL_EMBEDDED}
       COMMAND ${Python3_EXECUTABLE} ${KEL_PLUGIN_DIR}/embed_cl.py
+              ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_edgelevel.cl
+              ${KEL_CL_EMBEDDED} kfm_edgelevel_cl_src
       DEPENDS ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_edgelevel.cl
               ${KEL_PLUGIN_DIR}/embed_cl.py
       WORKING_DIRECTORY ${KEL_PLUGIN_DIR}
@@ -304,6 +306,10 @@ add_python_test(mv_prepare python/run_mv_prepare.py)
 add_python_test(inventory_audit lint/audit_inventory.py)
 
 # Structural parse lint of the .cl kernels (real C parse via lint/oc_shim.h;
-# gcc would otherwise treat .cl as a linker input and skip it). Needs gcc/bash.
-add_test(NAME ktgmc_cl_lint
-         COMMAND bash ${CMAKE_SOURCE_DIR}/lint/lint_opencl.sh)
+# gcc would otherwise treat .cl as a linker input and skip it). Needs a
+# POSIX-compatible bash+gcc; on Windows run it from WSL/Git Bash or `make test`
+# instead of CTest.
+if(NOT WIN32)
+  add_test(NAME ktgmc_cl_lint
+           COMMAND bash ${CMAKE_SOURCE_DIR}/lint/lint_opencl.sh)
+endif()

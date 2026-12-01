@@ -119,8 +119,11 @@ Sandbox comparison policy: the goldens emulate every unfused float32
 operation (`F`/`sadd`/`smul`) and every int-path float32 accumulation, so the
 merge, resample and convert runners compare **exact bit patterns** (there is
 no ±1 or relative-epsilon allowance); only NaN payload bits are exempt where
-invalid-operation results are libm/CRT-dependent. Device-side float
-reductions remain the separate tolerance-based case noted in Batch-3.
+invalid-operation results are libm/CRT-dependent. On x86 the runners compile
+the C++ mirror with `-msse2 -mfpmath=sse`; this keeps 32-bit MinGW/x87 builds
+from introducing excess-precision ULP differences that the float32 golden
+cannot model. Device-side float reductions remain the separate
+tolerance-based case noted in Batch-3.
 
 ## 3. Kernel files
 

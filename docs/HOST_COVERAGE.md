@@ -24,6 +24,25 @@ plugins could call.
 | `KMSuperCheck`, `KMAnalyzeCheck`, `KMAnalyzeCheck2` | Out of scope | Diagnostic visualisers; they do no production pixel work and have no device kernels of their own |
 | `KMVReplaceWithMV`, `MVReplaceWithKMV` | Out of scope | MV-clip remapping helpers; the shipped motion pipeline does not consume their magic-key wrapper |
 
+## KTGMC (`upstream/KTGMC/Kernel.cu`, 25 utility filters)
+
+`ktgmc_simple.cl` contains the per-plane kernels behind these registrations
+and they are ALG-VERIFIED, but the shipped KTGMC DLLs deliberately expose
+only the `MV.cpp` motion pipeline. These utility filters are out of scope as
+host wrappers in this repository:
+
+| Group | Upstream functions | Status |
+|---|---|---|
+| Bob / temporal | `KTGMC_Bob`, `KBinomialTemporalSoften` | Out of scope (kernels ported) |
+| Spatial | `KRemoveGrain`, `KRepair`, `KVerticalCleaner`, `KGaussResize`, `KInpandVerticalX2`, `KExpandVerticalX2` | Out of scope (kernels ported) |
+| Masktools-style | `KMakeDiff`, `KAddDiff`, `KLogic`, `KMerge`, `KMergeLuma`, `KMergeChroma` | Out of scope (kernels ported) |
+| KTGMC helpers | `KTGMC_BobShimmerFixesMerge`, `KTGMC_VResharpen`, `KTGMC_Resharpen`, `KTGMC_LimitOverSharpen`, `KTGMC_ToFullRange`, `KTGMC_TweakSearchClip`, `KTGMC_LosslessProc`, `KTGMC_ErrorAdjust` | Out of scope (kernels ported) |
+| Weave / copy | `KDoubleWeave`, `KWeave`, `KCopy` | Out of scope (kernels ported) |
+
+These are standalone utility filters, not stages of the shipped motion
+chain. Their kernels are ready for a future host wrapper; no unported kernel
+is hidden here.
+
 ## KFM (`upstream/KFM/*.cu`, per-file `AddFunc*`)
 
 | Upstream function | Status | Notes |

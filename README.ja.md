@@ -25,7 +25,7 @@ CPU ミラー、独立した Python golden で構成しています。
 
 | ファミリ | カーネル数 | 状態 | 残っている注意点 |
 |---|---:|---|---|
-| **KTGMC** | 51 | コア motion パイプライン完成。KMSuper/KMAnalyse/KMCompensate/KMDegrain ホストプラグインを同梱 | 16-bit KMDegrain は headless の P16 ケースで検証済み。`KMSuperCheck` などの診断・変換系ヘルパは未移植 |
+| **KTGMC** | 51 | コア motion パイプライン完成。KMSuper/KMAnalyse/KMCompensate/KMDegrain ホストプラグインを同梱 | 16-bit KMDegrain は headless の P16 ケースで検証済み。`Kernel.cu` のユーティリティ系と診断ヘルパはホスト未登録（`docs/HOST_COVERAGE.md`） |
 | **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock, CombingAnalyze/DecombeUCF のホストプラグインを同梱 | 未登録ホストの完全な一覧と理由は `docs/HOST_COVERAGE.md` |
 | **KNNEDI3** | 6 | 6/6 カーネルを移植し ALG-VERIFIED | 整数ピクセルと float bit を厳密比較（NaN payload のみ除外） |
 | **AvsCUDA** | 43 | 18/18 テンプレートを移植。2 個の float Conditional は RIG-COMPARED のみ | sandbox golden は bit-exact。実機側の float reduction 2 個のみ設計上許容誤差 |
@@ -50,6 +50,11 @@ CPU ミラー、独立した Python golden で構成しています。
 上流 CUDA と同じく解析のみで適用しません。16-bit 経路は、検証器の P16
 compensate と zero-weight degrain ケースで、上流の丸めなし 16-bit `>>11`
 tail まで含む独立オーバーラップモデルと比較しています。
+
+`upstream/KTGMC/Kernel.cu` の 25 個のユーティリティフィルタ
+（`KRemoveGrain`、`KRepair`、`KGaussResize`、`KMerge*`、`KCopy` など）は
+`ktgmc_simple.cl` に per-plane カーネルが移植済みですが、このリポジトリでは
+AviSynth+ ホストラッパーを同梱していません。`docs/HOST_COVERAGE.md` を参照。
 
 ### KFM
 
@@ -120,9 +125,11 @@ SDK の期待レイアウトと環境変数は `docs/WINDOWS_BUILD.md` を参照
 CMake は OpenCL ホストハーネス、GRunT（Windows のみ）、全 10 ホストプラグイン
 （KEdgeLevel、KTemporalNR、KDeband、MergeStatic、KNoiseClip、KDeblock、
 Analyze、KTGMC Super/Analyse/Compensate）と各検証 exe、Python テストを
-対象にしています。CTest には 33 ランナー、inventory audit、lint、任意の OpenCL
-smoke test が登録されます。ホストプラグインは実行時にデバイスが必要なため、
-ビルドのみで CTest には登録しません。
+対象にしています。CTest には 33 ランナー、inventory audit、任意の OpenCL
+smoke test、POSIX では bash ベースの `.cl` lint が登録されます。ホスト
+プラグインは実行時にデバイスが必要なため、ビルドのみで CTest には登録しません。
+Windows では lint を CTest ではなく WSL/Git Bash か `make test` で実行して
+ください。
 
 埋め込みカーネルヘッダは複数の隣接 raw string literal に分割され、VS2022
 19.44 ツールセット（単一リテラル 16 KB 制限）でも VS2026 と同じプラグインを

@@ -21,10 +21,17 @@ stay inside int32 and the comparison is meaningful at both PX widths.
 
 Run:  python3 python/run_nnedi3_compute.py
 """
-import os, random, struct, subprocess, tempfile, sys, math
+import os, platform, random, struct, subprocess, tempfile, sys, math
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(tempfile.gettempdir(), "nnedi3_compute_ref")
+
+# On x86, force scalar SSE math even for 32-bit MinGW builds: x87 excess
+# precision otherwise makes the mirror's float32 rounding differ by ULPs.
+GXX_ARCH = (["-msse2", "-mfpmath=sse"]
+            if platform.machine().lower() in
+            ("amd64", "x86_64", "i386", "i486", "i586", "i686", "x86")
+            else [])
 NN_W, NN_H = 16, 32
 FLT_EPSILON = struct.unpack('f', struct.pack('i', 0x34000000))[0]
 
@@ -74,7 +81,8 @@ STEPS = [8, 4, 2, 1]
 
 
 def main():
-    subprocess.run(["g++", "-O2", "-std=gnu++17", "-Wl,--allow-multiple-definition", "-ffp-contract=off", "-w",
+    subprocess.run(["g++", "-O2", "-std=gnu++17", "-Wl,--allow-multiple-definition", "-ffp-contract=off",
+                    *GXX_ARCH, "-w",
                     os.path.join(REPO, "sim", "nnedi3_compute_ref.cpp"),
                     "-o", BIN], check=True)
     rng = random.Random(4477)
