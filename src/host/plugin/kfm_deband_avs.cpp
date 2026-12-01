@@ -20,7 +20,7 @@
 //                                   range_limited per pixel inside the kernel
 //   thresh (float, default 1)       host-scaled via scaleParam
 //                                   ((int)(thresh*(1<<(bits-8))+0.5f))
-//   sample_mode (int, default 1)    0/1/2 (upstream: must be 0,1,2 — throw)
+//   sample (int, default 1)         0/1/2 (upstream: must be 0,1,2 — throw)
 //   blur_first (bool, default false)
 //
 // UPSTREAM KERNEL INVENTORY (audited for this plugin): the upstream KDeband
@@ -202,7 +202,7 @@ public:
         if (!vi.IsPlanar() || !vi.IsYUV() || vi.IsYUVA())
             env_->ThrowError("[KDebandOCL] planar YUV input required");
         if (sample_mode_ != 0 && sample_mode_ != 1 && sample_mode_ != 2)
-            env_->ThrowError("[KDebandOCL] sample_mode must be 0,1,2");
+            env_->ThrowError("[KDebandOCL] sample must be 0,1,2");
         // deviation 1: upstream would silently truncate a larger range to
         // `char` inside random_range; the kernel contract (and the goldens)
         // pin range <= 127, so the port throws instead.
@@ -313,7 +313,7 @@ AVSValue __cdecl CreateKDebandOCL(AVSValue args, void*, IScriptEnvironment* env)
             args[0].AsClip(),            // clip
             args[1].AsInt(25),           // range (upstream default 25)
             (float)args[2].AsFloat(1),   // thresh (upstream default 1)
-            args[3].AsInt(1),            // sample_mode (upstream default 1)
+            args[3].AsInt(1),            // sample (upstream default 1)
             args[4].AsBool(false),       // blur_first (upstream default false)
             env);
     } catch (const std::exception& e) {
@@ -332,10 +332,10 @@ extern "C" __declspec(dllexport) const char* __stdcall
 AvisynthPluginInit3(IScriptEnvironment* env, const AVS_Linkage* const vectors) {
     AVS_linkage = vectors;
     try {
-        env->AddFunction("KDebandOCL", "c[range]i[thresh]f[sample_mode]i[blur_first]b",
+        env->AddFunction("KDebandOCL", "c[range]i[thresh]f[sample]i[blur_first]b",
                          CreateKDebandOCL, 0);
-        // upstream function name as an alias (upstream signature identical)
-        env->AddFunction("KDeband", "c[range]i[thresh]f[sample_mode]i[blur_first]b",
+        // upstream function name and named argument
+        env->AddFunction("KDeband", "c[range]i[thresh]f[sample]i[blur_first]b",
                          CreateKDebandOCL, 0);
     } catch (const std::exception& e) {
         return e.what();

@@ -28,6 +28,10 @@
  * ComponentSize, exactly as the C++ switch (case 1 / case 2) does.
  * ==========================================================================*/
 
+/* The float paths must not be contracted into FMA: the CPU mirror and the
+ * per-operation float32 goldens are built with contraction disabled. */
+#pragma OPENCL FP_CONTRACT OFF
+
 #ifndef PX
 #error "compile with -DPX=uchar|-DPX=ushort and -DPX_MAX=255|65535"
 #endif

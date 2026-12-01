@@ -85,21 +85,23 @@ def main():
            "clamp_lo": 0, "clamp_hi": 0, "expf_clamped": 0, "expf_free": 0}
 
     def check(name, got, exp, info):
-        # computen compares float bit patterns; dev_expf's bit-twiddle exp
-        # can differ a few ulp between the mirror's libm and CPython's CRT,
-        # and the butterfly reduction accumulates that, so compare as float
-        # values with a relative bound (NaN/inf payloads excluded).
-        def close(g, e):
+        # The mirror emits two ints per written pixel: the clamped integer
+        # pixel, then the bit pattern of the pre-rounding float.  Compare the
+        # integer exactly and the float bit pattern exactly.  The one
+        # exemption is NaN payload bits (invalid-op results are
+        # libm/CRT-dependent); there is no ULP or relative-epsilon allowance.
+        def close(g, e, is_float):
             if g == e:
                 return True
+            if not is_float:
+                return False
             a = struct.unpack('<f', struct.pack('<i', g))[0]
             b = struct.unpack('<f', struct.pack('<i', e))[0]
-            if math.isnan(a) or math.isnan(b) or math.isinf(a) or math.isinf(b):
-                return False
-            return abs(a - b) <= 1e-4 * max(1.0, abs(a), abs(b))
-        if len(got) != len(exp) or any(not close(g, e) for g, e in zip(got, exp)):
+            return math.isnan(a) and math.isnan(b)
+        if len(got) != len(exp) or any(
+                not close(g, e, bool(i & 1)) for i, (g, e) in enumerate(zip(got, exp))):
             for i, (g, e) in enumerate(zip(got, exp)):
-                if not close(g, e):
+                if not close(g, e, bool(i & 1)):
                     print(name, "MISMATCH", info, "i", i, g, e)
                     break
             if len(got) != len(exp):

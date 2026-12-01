@@ -100,19 +100,17 @@ def main():
     total = 0
 
     def check(name, got, exp, info):
-        # merge_f32/average_f32 compare float bit patterns; the unfused
-        # float32 expr can round a few ulp differently between the mirror's
-        # compiler and CPython's CRT (negative floats invert the integer
-        # bit ordering, so compare as float values with a relative bound).
+        # merge_f32/average_f32 are fused-free float32 expressions and the
+        # golden emulates each operation with a float32 rounding, so compare
+        # the bit patterns exactly.  Only NaN payload bits are exempt (no
+        # NaN inputs are generated here, but keep the policy explicit).
         def close(g, e):
             if g == e:
                 return True
             if name.endswith("f32"):
                 a = struct.unpack('<f', struct.pack('<i', g))[0]
                 b = struct.unpack('<f', struct.pack('<i', e))[0]
-                if math.isnan(a) or math.isnan(b) or math.isinf(a) or math.isinf(b):
-                    return False
-                return abs(a - b) <= 1e-6 * max(1.0, abs(a), abs(b))
+                return math.isnan(a) and math.isnan(b)
             return False
         if len(got) != len(exp) or any(not close(g, e) for g, e in zip(got, exp)):
             for i, (g, e) in enumerate(zip(got, exp)):

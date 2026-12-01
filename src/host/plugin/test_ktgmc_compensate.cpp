@@ -17,7 +17,9 @@
 #include <windows.h>
 
 #include "avisynth.h"
+#include "ktgmc_kmparam.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -156,15 +158,20 @@ public:
     PVideoFrame __stdcall GetFrame(int n, IScriptEnvironment* env) {
         PVideoFrame f = env->NewVideoFrame(vi_);
         const int w = vi_.width, h = vi_.height;
+        const int px = vi_.ComponentSize();
+        const int maxv = (px == 1) ? 255 : 65535;
         int shx = (stepX_ * n) % w, shy = (stepY_ * n) % h;
         uint8_t* dy = f->GetWritePtr(PLANAR_Y);
         int py = f->GetPitch(PLANAR_Y);
         for (int y = 0; y < h; ++y) {
             int sy = (y + shy) % h;
+            uint8_t* row = dy + (size_t)y * py;
             for (int x = 0; x < w; ++x) {
                 int sx = (x + shx) % w;
-                dy[(size_t)y * py + x] =
-                    (uint8_t)((hash((uint32_t)sx, (uint32_t)sy) % 200u) + n);
+                int v = (int)((hash((uint32_t)sx, (uint32_t)sy) % 200u) + n);
+                if (v > maxv) v = maxv;
+                if (px == 1) row[x] = (uint8_t)v;
+                else ((uint16_t*)row)[x] = (uint16_t)v;
             }
         }
         for (int pl : {PLANAR_U, PLANAR_V}) {
@@ -172,8 +179,11 @@ public:
             const int ph = h >> vi_.GetPlaneHeightSubsampling(PLANAR_U);
             uint8_t* d = f->GetWritePtr(pl);
             int p = f->GetPitch(pl);
-            for (int y = 0; y < ph; ++y)
-                memset(d + (size_t)y * p, 128, (size_t)pw);
+            for (int y = 0; y < ph; ++y) {
+                uint8_t* row = d + (size_t)y * p;
+                if (px == 1) memset(row, 128, (size_t)pw);
+                else for (int x = 0; x < pw; ++x) ((uint16_t*)row)[x] = 128;
+            }
         }
         return f;
     }
@@ -249,6 +259,122 @@ static int diffFrames(PClip a, int na, PClip b, int nb, IScriptEnvironment* env,
     PVideoFrame fb = getFrameSafe(b, nb, env, tag);
     if (!fa || !fb) return -1;
     return frameMaxDiff(fa, fb, vi);
+}
+
+// ---------------------------------------------------------------------------
+// Independent 16-bit overlap model.
+//
+// Upstream's 16-bit Short2Bytes16 path performs a plain >>11 with no
+// rounding (MV.cpp:3721-3731), so a pixel covered by several feathered
+// windows whose integer weights sum to 2047 comes out one below the input.
+// That is upstream behaviour, not a port bug.  This model rebuilds the same
+// 9 feathered windows and sums the covering weights, then predicts
+// (ref * sum) >> 11 for the zero-motion known-answer cases below.
+// ---------------------------------------------------------------------------
+struct OverlapWinModel {
+    int bs = 0, ovr = 0, step = 0, nbx = 0, nby = 0;
+    std::vector<int> win;   // 9 * bs * bs
+
+    OverlapWinModel(int bs_, int ovr_, int nbx_, int nby_)
+        : bs(bs_), ovr(ovr_), step(bs_ - ovr_), nbx(nbx_), nby(nby_) {
+        std::vector<float> wx(bs, 1), wxf(bs, 1), wxl(bs, 1),
+                           wy(bs, 1), wyf(bs, 1), wyl(bs, 1);
+        const float PI = 3.14159265358979323846f;
+        for (int i = 0; i < ovr; i++) {
+            wx[i] = std::cos(PI * (i - ovr + 0.5f) / (ovr * 2));
+            wx[i] *= wx[i];
+            wxl[i] = wx[i];
+        }
+        for (int i = bs - ovr; i < bs; i++) {
+            wx[i] = std::cos(PI * (i - bs + ovr + 0.5f) / (ovr * 2));
+            wx[i] *= wx[i];
+            wxf[i] = wx[i];
+        }
+        for (int i = 0; i < ovr; i++) {
+            wy[i] = std::cos(PI * (i - ovr + 0.5f) / (ovr * 2));
+            wy[i] *= wy[i];
+            wyl[i] = wy[i];
+        }
+        for (int i = bs - ovr; i < bs; i++) {
+            wy[i] = std::cos(PI * (i - bs + ovr + 0.5f) / (ovr * 2));
+            wy[i] *= wy[i];
+            wyf[i] = wy[i];
+        }
+        win.assign((size_t)9 * bs * bs, 0);
+        for (int j = 0; j < bs; j++)
+            for (int i = 0; i < bs; i++) {
+                const size_t idx = (size_t)j * bs + i;
+                win[0 * bs * bs + idx] = (int)(wyf[j] * wxf[i] * 2048 + 0.5f);
+                win[1 * bs * bs + idx] = (int)(wyf[j] * wx[i]  * 2048 + 0.5f);
+                win[2 * bs * bs + idx] = (int)(wyf[j] * wxl[i] * 2048 + 0.5f);
+                win[3 * bs * bs + idx] = (int)(wy[j]  * wxf[i] * 2048 + 0.5f);
+                win[4 * bs * bs + idx] = (int)(wy[j]  * wx[i]  * 2048 + 0.5f);
+                win[5 * bs * bs + idx] = (int)(wy[j]  * wxl[i] * 2048 + 0.5f);
+                win[6 * bs * bs + idx] = (int)(wyl[j] * wxf[i] * 2048 + 0.5f);
+                win[7 * bs * bs + idx] = (int)(wyl[j] * wx[i]  * 2048 + 0.5f);
+                win[8 * bs * bs + idx] = (int)(wyl[j] * wxl[i] * 2048 + 0.5f);
+            }
+    }
+
+    int sum(int x, int y) const {
+        int s = 0;
+        const int byc = y / step;
+        for (int dby = 0; dby <= 2; dby++) {
+            const int by = byc - dby;
+            if (by < 0 || by >= nby) continue;
+            if (by * step > y || y >= by * step + bs) continue;
+            const int v = y - by * step;
+            const int wby = 3 * ((by + nby - 3) / (nby - 2));
+            const int bxc = x / step;
+            for (int dbx = 0; dbx <= 2; dbx++) {
+                const int bx = bxc - dbx;
+                if (bx < 0 || bx >= nbx) continue;
+                if (bx * step > x || x >= bx * step + bs) continue;
+                const int u = x - bx * step;
+                const int wbx = (bx + nbx - 3) / (nbx - 2);
+                s += win[(wby + wbx) * bs * bs + v * bs + u];
+            }
+        }
+        return s;
+    }
+};
+
+static int frameMaxDiffModel16(PVideoFrame got, PVideoFrame ref,
+                               const VideoInfo& vi,
+                               const OverlapWinModel& ywin,
+                               const OverlapWinModel& uvwin) {
+    int maxd = 0;
+    for (int planeNo = 0; planeNo < vi.NumComponents(); ++planeNo) {
+        const int pl = 1 << planeNo;
+        const OverlapWinModel& m = planeNo == 0 ? ywin : uvwin;
+        const int pw = vi.width >> vi.GetPlaneWidthSubsampling(pl);
+        const int ph = vi.height >> vi.GetPlaneHeightSubsampling(pl);
+        for (int y = 0; y < ph; ++y) {
+            const uint16_t* rp = (const uint16_t*)(ref->GetReadPtr(pl)
+                                                   + (size_t)y * ref->GetPitch(pl));
+            const uint16_t* gp = (const uint16_t*)(got->GetReadPtr(pl)
+                                                   + (size_t)y * got->GetPitch(pl));
+            for (int x = 0; x < pw; ++x) {
+                int exp = ((int)rp[x] * m.sum(x, y)) >> 11;
+                if (exp < 0) exp = 0;
+                if (exp > 65535) exp = 65535;
+                int d = (int)gp[x] - exp;
+                if (d < 0) d = -d;
+                if (d > maxd) maxd = d;
+            }
+        }
+    }
+    return maxd;
+}
+
+static int diffFramesModel16(PClip a, int na, PClip b, int nb,
+                             IScriptEnvironment* env, const VideoInfo& vi,
+                             const OverlapWinModel& ywin,
+                             const OverlapWinModel& uvwin, const char* tag) {
+    PVideoFrame fa = getFrameSafe(a, na, env, tag);
+    PVideoFrame fb = getFrameSafe(b, nb, env, tag);
+    if (!fa || !fb) return -1;
+    return frameMaxDiffModel16(fa, fb, vi, ywin, uvwin);
 }
 
 static void caseSuperAnalyse(IScriptEnvironment* env, const char* tag,
@@ -506,6 +632,46 @@ int main(int argc, char** argv) {
             check(dRef == 0, "zero-motion compensate reads the reference frame");
             int dCur = diffFrames(comp, 1, srcClip, 1, env, vi, "motion-ref");
             check(dCur != 0, "zero-motion compensate is not the current frame");
+        }
+    }
+
+    // ---- F. 16-bit path: zero-motion known-answer checks ----
+    // This exercises KMCompensateOCL and KMDegrain1OCL with PX=ushort, which
+    // the original 8-bit-only sweep never touched.  The expected value is
+    // not just the source: upstream's 16-bit Short2Bytes16 tail has no
+    // rounding, so feathered-window sums of 2047 legitimately land one below
+    // the input.  The model below rebuilds the windows and predicts the
+    // exact per-pixel output, seam pixels included.
+    {
+        VideoInfo vi = viFor(env, "YUV420P16");
+        PClip srcClip(new ShiftSource(vi, 0, 0));
+        PClip super = nullptr, mv = nullptr, comp = nullptr, dg1zero = nullptr;
+        caseSuperAnalyse(env, "P16 super+analyse", srcClip, super, mv,
+                         "KMSuperOCL", "KMAnalyseOCL");
+        check(mv != nullptr, "P16 MV clip");
+        if (mv) {
+            const KMVParam* par = KMVParam::GetParam(mv->GetVideoInfo(), env);
+            const int nbx = par->levelInfo[0].nBlkX;
+            const int nby = par->levelInfo[0].nBlkY;
+            OverlapWinModel ywin(16, 8, nbx, nby);
+            OverlapWinModel uvwin(8, 4, nbx, nby);
+
+            caseCompensateEx(env, "P16 motion-ref compensate", srcClip, super,
+                             mv, 10000, 100.0, 400, 130, comp);
+            if (comp) {
+                int d = diffFramesModel16(comp, 1, srcClip, 0, env, vi,
+                                          ywin, uvwin, "P16 motion-ref");
+                check(d == 0, "P16 zero-motion compensate matches overlap model");
+            }
+            // thSAD=0 zeroes every reference weight at every bit depth, so
+            // the patch is an exact copy of the source plane.
+            caseDegrain1Ex(env, "P16 degrain1 zero-weight", srcClip, super,
+                           mv, mv, 0, 0, dg1zero);
+            if (dg1zero) {
+                int d = diffFramesModel16(dg1zero, 2, srcClip, 2, env, vi,
+                                          ywin, uvwin, "P16 degrain1-zero");
+                check(d == 0, "P16 zero-weight degrain matches overlap model");
+            }
         }
     }
 

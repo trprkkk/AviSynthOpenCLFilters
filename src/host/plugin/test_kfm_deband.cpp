@@ -25,7 +25,7 @@
 //     (full-range noise), BANDED (flat bands — the debander's target),
 //   - every pixel of every plane compared against the in-exe reference,
 //   - defaults-only + upstream-alias (KDeband) invocations, a real script
-//     string over ColorBars, and validation: sample_mode=3 and range=128
+//     string over ColorBars, and validation: sample=3 and range=128
 //     must throw.
 //
 // Load path: the exe copies the plugin DLL into the AviSynth+ autoload
@@ -495,7 +495,7 @@ int main(int argc, char** argv) {
     try {
         const char* script =
             "KDebandOCL(ColorBars(pixel_type=\"YV12\", width=64, height=48).Trim(0, 3), "
-            "range=16, thresh=3.0, sample_mode=2, blur_first=true)";
+            "range=16, thresh=3.0, sample=2, blur_first=true)";
         AVSValue ret = env->Invoke("Eval", AVSValue(script));
         if (!ret.IsClip()) throw AvisynthError("Eval did not return a clip");
         AVSValue srcV = env->Invoke("Eval",
@@ -520,7 +520,7 @@ int main(int argc, char** argv) {
         ++g_failures;
     }
 
-    // ---- sample_mode=3 must throw (upstream validation) ----
+    // ---- sample=3 must throw (upstream validation) ----
     {
         AVSValue srcClipV;
         try {
@@ -529,10 +529,10 @@ int main(int argc, char** argv) {
             AVSValue args[5] = { srcClipV, 25, 1.0, 3, false };
             try {
                 env->Invoke("KDebandOCL", AVSValue(args, 5));
-                printf("[FAIL] sample_mode=3 accepted (expected throw)\n");
+                printf("[FAIL] sample=3 accepted (expected throw)\n");
                 ++g_failures;
             } catch (const AvisynthError&) {
-                printf("[PASS] sample_mode=3 rejected (sample_mode must be 0,1,2)\n");
+                printf("[PASS] sample=3 rejected (sample must be 0,1,2)\n");
             }
         } catch (const AvisynthError& e) {
             printf("[FAIL] sample_mode-validation setup: %s\n", e.msg);

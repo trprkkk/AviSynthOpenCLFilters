@@ -137,8 +137,13 @@ kernel void kf_edgelevel(
         } else {
             dstvY = kf_el_scale(16, maxv);
         }
-        dstvU = (int)srcU[offset];
-        dstvV = (int)srcV[offset];
+        if (uv) {
+            dstvU = (int)srcU[offset];
+            dstvV = (int)srcV[offset];
+        } else {
+            dstvU = 0;
+            dstvV = 0;
+        }
     } else {
         if (hmax - hmin > thrs && factor > 0.0f) {
             float factorY = ((float)str * factor) * 0.0625f;
@@ -188,8 +193,13 @@ kernel void kf_edgelevel(
             }
         } else {
             dstvY = srcvY;
-            dstvU = (int)srcU[offset];
-            dstvV = (int)srcV[offset];
+            if (uv) {
+                dstvU = (int)srcU[offset];
+                dstvV = (int)srcV[offset];
+            } else {
+                dstvU = 0;
+                dstvV = 0;
+            }
         }
     }
 

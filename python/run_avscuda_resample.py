@@ -92,26 +92,17 @@ def main():
     total = 0
 
     def check(name, got, exp, info):
-        # float-bit-pattern paths (hplanf/vplanf): NaN payload bits and
-        # invalid-op (-NaN) results are libm/CRT-dependent, and unfused
-        # float32 sums can round a few ulp differently, so compare as
-        # float values: NaN==NaN, inf==inf (same sign), else rel 1e-6.
+        # The golden emulates every unfused float32 op (sadd/smul/F) and the
+        # int paths' float32 accumulation, so both compare exactly.  The only
+        # exemption is NaN payload bits: invalid-op (-NaN) results are
+        # libm/CRT-dependent, while the sign/quietness of the result is not
+        # part of the verified value.
         def close(g, e):
             if g == e:
                 return True
             if name.endswith("f"):
                 a = BF(g); b = BF(e)
-                if math.isnan(a) and math.isnan(b):
-                    return True
-                if math.isinf(a) and math.isinf(b) and (a > 0) == (b > 0):
-                    return True
-                if math.isnan(a) or math.isnan(b) or math.isinf(a) or math.isinf(b):
-                    return False
-                return abs(a - b) <= 1e-4 * max(1.0, abs(a), abs(b))
-            # planar (non-point) int paths accumulate in float32 then clamp,
-            # so the truncated int can be off by 1 vs the golden's rounding.
-            if ("plan" in name) and not name.endswith("pt"):
-                return abs(g - e) <= 1
+                return math.isnan(a) and math.isnan(b)
             return False
         if len(got) != len(exp) or any(not close(g, e) for g, e in zip(got, exp)):
             for i, (g, e) in enumerate(zip(got, exp)):

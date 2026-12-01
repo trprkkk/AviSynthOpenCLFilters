@@ -125,15 +125,10 @@ def main():
     total = 0
 
     def check(name, got, exp, info):
-        # fromf_* (float->int) can differ by +/-1 because the float32
-        # rounding of s*MAX + half + 0.5f lands on different sides of an
-        # integer boundary under different libms/compilers.
+        # fromf_* spells out every float32 operation and the final clamp, so
+        # the integer result is exact; no boundary tolerance is needed.
         def close(g, e):
-            if g == e:
-                return True
-            if name.startswith("fromf"):
-                return abs(g - e) <= 1
-            return False
+            return g == e
         if len(got) != len(exp) or any(not close(g, e) for g, e in zip(got, exp)):
             for i, (g, e) in enumerate(zip(got, exp)):
                 if not close(g, e):

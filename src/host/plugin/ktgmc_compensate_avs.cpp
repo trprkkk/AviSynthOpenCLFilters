@@ -134,8 +134,11 @@
 //  NI2. batch > 1:  kt_interpolate_prediction dropped the batch dimension
 //      (see KMAnalyseOCL deviation D4), so batch>1 MV clips cannot be
 //      assembled through the real chain.
-//  NI3. 16-bit (PX=ushort) is supported in the kernels but the verifier only
-//      exercises 8-bit for lack of a 16-bit CPU reference.
+//
+// 16-bit (PX=ushort) is exercised end-to-end by the in-exe verifier's P16
+// cases (zero-motion compensate and zero-weight degrain), compared against
+// an independent overlap model that reproduces upstream's unrounded 16-bit
+// >>11 tail.
 
 #include <cstring>
 #include <algorithm>
