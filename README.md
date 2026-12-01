@@ -52,8 +52,8 @@ verification records.
 instantiations. `batch > 1` and `partial` input are rejected explicitly.
 `limit`/`limitC` follow the upstream CUDA behavior: they are parsed but not
 applied. The 16-bit path is exercised by the verifier's P16 compensate and
-zero-weight degrain cases, which compare against an independent overlap model
-(upstream's unrounded 16-bit `>>11` tail included).
+zero-weight degrain1/degrain2 cases, which compare against an independent
+overlap model (upstream's unrounded 16-bit `>>11` tail included).
 
 The 25 utility filters in `upstream/KTGMC/Kernel.cu` (for example
 `KRemoveGrain`, `KRepair`, `KGaussResize`, `KMerge*`, `KCopy`) have ported

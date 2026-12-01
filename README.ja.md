@@ -48,8 +48,8 @@ CPU ミラー、独立した Python golden で構成しています。
 `KMDegrain` は上流の出荷実装に合わせて delta 1/2 のみ対応します。
 `batch > 1` と `partial` 入力は明示的に拒否します。`limit` / `limitC` は
 上流 CUDA と同じく解析のみで適用しません。16-bit 経路は、検証器の P16
-compensate と zero-weight degrain ケースで、上流の丸めなし 16-bit `>>11`
-tail まで含む独立オーバーラップモデルと比較しています。
+compensate と zero-weight degrain1/degrain2 ケースで、上流の丸めなし
+16-bit `>>11` tail まで含む独立オーバーラップモデルと比較しています。
 
 `upstream/KTGMC/Kernel.cu` の 25 個のユーティリティフィルタ
 （`KRemoveGrain`、`KRepair`、`KGaussResize`、`KMerge*`、`KCopy` など）は

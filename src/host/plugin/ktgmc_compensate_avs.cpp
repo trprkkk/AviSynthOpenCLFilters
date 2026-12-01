@@ -136,9 +136,9 @@
 //      assembled through the real chain.
 //
 // 16-bit (PX=ushort) is exercised end-to-end by the in-exe verifier's P16
-// cases (zero-motion compensate and zero-weight degrain), compared against
-// an independent overlap model that reproduces upstream's unrounded 16-bit
-// >>11 tail.
+// cases (zero-motion compensate and zero-weight degrain1/degrain2), compared
+// against an independent overlap model that reproduces upstream's unrounded
+// 16-bit >>11 tail.
 
 #include <cstring>
 #include <algorithm>

@@ -636,8 +636,9 @@ int main(int argc, char** argv) {
     }
 
     // ---- F. 16-bit path: zero-motion known-answer checks ----
-    // This exercises KMCompensateOCL and KMDegrain1OCL with PX=ushort, which
-    // the original 8-bit-only sweep never touched.  The expected value is
+    // This exercises KMCompensateOCL, KMDegrain1OCL and KMDegrain2OCL with
+    // PX=ushort, which the original 8-bit-only sweep never touched.  The
+    // expected value is
     // not just the source: upstream's 16-bit Short2Bytes16 tail has no
     // rounding, so feathered-window sums of 2047 legitimately land one below
     // the input.  The model below rebuilds the windows and predicts the
@@ -646,6 +647,7 @@ int main(int argc, char** argv) {
         VideoInfo vi = viFor(env, "YUV420P16");
         PClip srcClip(new ShiftSource(vi, 0, 0));
         PClip super = nullptr, mv = nullptr, comp = nullptr, dg1zero = nullptr;
+        PClip mvFar = nullptr, dg2zero = nullptr;
         caseSuperAnalyse(env, "P16 super+analyse", srcClip, super, mv,
                          "KMSuperOCL", "KMAnalyseOCL");
         check(mv != nullptr, "P16 MV clip");
@@ -671,6 +673,17 @@ int main(int argc, char** argv) {
                 int d = diffFramesModel16(dg1zero, 2, srcClip, 2, env, vi,
                                           ywin, uvwin, "P16 degrain1-zero");
                 check(d == 0, "P16 zero-weight degrain matches overlap model");
+            }
+            // Same known answer through the delta-2 path, exercising the
+            // two-slice 16-bit staging as well as PX=ushort.
+            mvFar = analyseFromSuper(env, "P16 analyse delta=2", super, false,
+                                     2, "KMAnalyseOCL");
+            caseDegrain2(env, "P16 degrain2 zero-weight", srcClip, super,
+                         mv, mv, mvFar, mvFar, 0, 0, dg2zero);
+            if (dg2zero) {
+                int d = diffFramesModel16(dg2zero, 2, srcClip, 2, env, vi,
+                                          ywin, uvwin, "P16 degrain2-zero");
+                check(d == 0, "P16 zero-weight degrain2 matches overlap model");
             }
         }
     }
