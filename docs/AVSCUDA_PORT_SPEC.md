@@ -115,6 +115,13 @@ weights incl. band edges 0.4961/0.5039 and 0/1, crafted value edges, float
 edges incl. ±0/subnormals) and `python/run_avscuda_filters.py` (750 cases:
 channel/uniform/random masks, non-mult-4 widths, RGB full+partial masks).
 
+Sandbox comparison policy: the goldens emulate every unfused float32
+operation (`F`/`sadd`/`smul`) and every int-path float32 accumulation, so the
+merge, resample and convert runners compare **exact bit patterns** (there is
+no ±1 or relative-epsilon allowance); only NaN payload bits are exempt where
+invalid-operation results are libm/CRT-dependent. Device-side float
+reductions remain the separate tolerance-based case noted in Batch-3.
+
 ## 3. Kernel files
 
 - `src/opencl/avscuda/kernels/avscuda_merge.cl` — the 4 merge/average kernels.

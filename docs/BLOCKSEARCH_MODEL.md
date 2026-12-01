@@ -31,7 +31,7 @@ can reproduce exactly. This is the basis for the `RIG-VERIFY` on-rig diff.
 CUDA (MVKernel.cu:832):
 ```cpp
 template<typename pixel_t> struct SearchBatch {
-  VECTOR *out;                 // int3 (x,y,sad) per block, result
+  VECTOR *out;                 // packed struct (x,y,sad) per block, result
   int* dst_sad;                // int per block
   const SearchBlock* blocks;   // 17 ints per block (data[12]+dataf[5])
   short2* vectors;             // int2, per MV row incl. sentinels

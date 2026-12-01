@@ -222,7 +222,8 @@
 //      SeparateFields result is returned unchanged (AviSynth+ 3.7.3 ships
 //      no Align filter).
 //
-// GAPS (upstream registrations NOT implemented by this DLL, with reasons):
+// GAPS (upstream registrations NOT implemented by this DLL, with reasons;
+// the full shipped/out-of-scope matrix is docs/HOST_COVERAGE.md):
 //   - KSwitchFlag("c[thY]f[thC]f"): its host pipeline is not faithfully
 //     implementable.  combe_to_flag's launch grid (fwidth-1, fheight-1)
 //     reads combe rows up to 2*(fheight-2)+1, while the combe staging has

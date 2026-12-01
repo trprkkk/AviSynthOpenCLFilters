@@ -8,18 +8,20 @@ signatures (see the file headers; grep `^kernel void`).
 
 ## 0. Why this exists
 
-The sandbox that produced the kernel ports has **no OpenCL implementation**, so
-the `.cl` files could only be validated two other ways:
+The CPU-only authoring sandbox used to produce the kernel ports has **no
+OpenCL implementation**, so the `.cl` files are validated headlessly two ways:
 
 - **CPU mirrors + independent Python goldens** (`make test`) prove the *integer
   algorithm* bit-for-bit. This covers every kernel marked `ALG-VERIFIED`.
 - **`make lint`** does a genuine *C structural parse* of every `.cl` (via
   `lint/oc_shim.h`) to catch syntax/typo errors only.
 
-A real OpenCL frontend/device is still required to (a) confirm each kernel
-*compiles* as OpenCL C and (b) confirm runtime results. This file is the
-specification for that host program. §1–§3 must be reproduced; §4–§6 are notes
-and known risks to resolve on the rig.
+Device evidence comes from the separate rig (`rig/` next to the repository) and
+is recorded in `docs/RIG_HANDOFF_BRINGUP.md`; the host plugins in
+`src/host/plugin/` are the production consumers of this contract. A new
+device/driver still needs its own (a) compile and (b) runtime check. This file
+is the specification for that host program. §1–§3 must be reproduced; §4–§6
+are notes and known risks to resolve on the rig.
 
 ## 1. Program construction
 
@@ -36,13 +38,24 @@ for bring-up). OpenCL 1.2 API is sufficient.
 
 ## 2. Buffer element types — the one real hazard
 
-The MV kernels address buffers typed `int2`, `int3` (motion vectors), and plain
-`int`/`PX`. **Host interop layout of `int2`/`int3` is implementation-defined in
-OpenCL** (a 3-component vector may or may not be padded to 16 bytes), so a host
-program that reads/writes these buffers by copying `count * sizeof(struct {int
-x,y[,z];})` may misalign on some runtimes.
+The MV kernels use two distinct layouts:
 
-**Do this first on the rig** with a throwaway kernel compiled into program B:
+- **`int3` kernels** (`kt_load_mv`, `kt_store_mv`, `kt_load_mv_batch`,
+  `kt_write_default_mv`, `kt_scene_change*`) take `__global int3*` or
+  `const int3*`. OpenCL 3-component vectors are 16 bytes on the tested NVIDIA
+  and PoCL runtimes; a host must use the actual `sizeof(int3)` for these buffers.
+  Do not pass a packed 12-byte `{x,y,sad}` array directly to an `int3` kernel.
+- **Packed-int kernels** (`kt_calc_all_sad`, `kt_prepare_search`,
+  `kt_search_column`, `kt_interpolate_prediction`, and the int2 vector buffers)
+  take plain `int*`/`int2*` and use the packed logical layouts documented in
+  `docs/BLOCKSEARCH_MODEL.md` §8a.
+
+The current KMCompensate/KMDegrain host stages int3-strided slices and bridges
+them to the packed representation with `kt_load_mv_batch` + repack. A future host
+must either do the same or change the affected kernels to separate `int` arrays.
+
+To confirm the target runtime before writing a host, run this probe with the
+vendor compiler:
 
 ```c
 kernel void kt_meta_type_sizes(__global int* out){
@@ -52,12 +65,9 @@ kernel void kt_meta_type_sizes(__global int* out){
   if (i == 2) out[2] = (int)sizeof(int4);
 }
 ```
-Read back `out[0..2]`. Expect sizes `8 / 12 (or 16) / 16`. The intended logical
-layout is one contiguous `(x,y)` per `int2` element and `(x,y,sad)` per `int3`
-element. If `sizeof(int3)==16` on the runtime, keep the *host* reference array
-packed (12-byte stride) and copy element-by-element, or switch the affected
-kernels to three separate `int` arrays — do not guess. The validators in
-`sim/*.cpp` and `python/*.py` use the packed logical layout.
+Read back `out[0..2]`; expect `8 / 16 / 16` on the tested runtimes. The
+validators in `sim/*.cpp` and `python/*.py` use the packed logical layout, so
+they are not a direct memory-layout test for the `int3` kernels.
 
 ## 3. Kernel → grid and argument maps
 
@@ -165,12 +175,13 @@ rule is pinned by `python/run_motion_core.py` + `sim/ktgmc_weight_ref.cpp`
 
 ## 6. Risks / open questions to resolve on rig
 
-1. ~~`int2`/`int3` host buffer layout~~ — **RESOLVED by source archaeology**,
-   not by a probe: upstream's `vectors` is `short2*` (4 B/entry) and `VECTOR`
-   is a packed 12-byte `{int x,y,sad}`, whereas OpenCL `int2`/`int3` are 8 and
-   16. Both were wrong in the port and are fixed; `docs/BLOCKSEARCH_MODEL.md`
-   §8a has the evidence. Treat every 3-component buffer here as a packed
-   triple, and take the types in §2 as the ABI contract.
+1. ~~`int2`/`int3` host buffer layout~~ — **partially resolved**: upstream's
+   `vectors` is `short2*` (4 B/entry) and `VECTOR` is a packed 12-byte
+   `{int x,y,sad}`. `kt_calc_all_sad` now uses packed `int*` for `out`, but
+   the `kt_load_mv` / `kt_store_mv` / `kt_load_mv_batch` / `kt_scene_change*`
+   kernels still take `int3*` (16-byte stride on the tested runtimes). The
+   current host bridges the two layouts; see §2. Do not treat every
+   3-component buffer as packed 12-byte for those kernels.
 2. `kt_copy_pad`/`kt_pad_frame_*` use group-id/local-id launch idioms that must
    be replicated with the exact grid in §3; they are RIG-VERIFY for this reason.
 3. `kt_plane_sad` intentionally preserves 32-bit integer SAD overflow.

@@ -27,10 +27,10 @@ Python golden for validation.
 
 | Family | Kernels | Status | Remaining caveats |
 |---|---:|---|---|
-| **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is implemented but not covered by the headless verifier; diagnostic/convert helpers such as `KMSuperCheck` are not ported |
-| **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock and CombingAnalyze/DecombeUCF host plugins shipped | Some host-only filters (`KAnalyzeStatic`, `KSwitchFlag`, `KFMSuperShow`, `KTelecine*`, `KDecombUCF*`, `QPClip`/`ShowQP`/`FrameType`) are intentionally not assembled/registered |
-| **KNNEDI3** | 6 | All 6 device kernels ported and ALG-VERIFIED | The compute runner's integer-pixel comparison is weaker than its float-bit comparison; see Known limitations |
-| **AvsCUDA** | 43 | 18/18 device-kernel templates ported; 2 float Conditional reductions are RIG-COMPARED only | Some float goldens use tolerances rather than bit-exact comparison; see Known limitations |
+| **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is covered by the headless P16 cases; diagnostic/convert helpers such as `KMSuperCheck` are not ported |
+| **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock and CombingAnalyze/DecombeUCF host plugins shipped | Host-only filters are listed with reasons in `docs/HOST_COVERAGE.md` |
+| **KNNEDI3** | 6 | All 6 device kernels ported and ALG-VERIFIED | Integer pixels and float bits are compared exactly; only NaN payload bits are exempt |
+| **AvsCUDA** | 43 | 18/18 device-kernel templates ported; 2 float Conditional reductions are RIG-COMPARED only | Sandbox goldens are bit-exact; the two device-side float reductions remain tolerance-based by design |
 | **masktools** | 6 | 5/5 CUDA templates ported; the 16-bit LUT collapse is transcribed and pinned | The 16-bit multi-input paths are unreachable in the shipped upstream filter; the 14-bit documentation had a stale statement |
 | **GRunT** | - | Vendored verbatim under `third_party/grunt/` | CPU-only AviSynth plugin; no CUDA equivalent |
 
@@ -51,7 +51,9 @@ verification records.
 `KMDegrain` supports delta 1 and 2, matching the upstream shipped
 instantiations. `batch > 1` and `partial` input are rejected explicitly.
 `limit`/`limitC` follow the upstream CUDA behavior: they are parsed but not
-applied. The 16-bit path is implemented; the verifier is 8-bit only.
+applied. The 16-bit path is exercised by the verifier's P16 compensate and
+zero-weight degrain cases, which compare against an independent overlap model
+(upstream's unrounded 16-bit `>>11` tail included).
 
 ### KFM
 
@@ -62,8 +64,10 @@ DrawText font and sharpen tail. The overlapping-tile accumulator race inherited
 from upstream CUDA is resolved deterministically in the host by splitting the
 dispatch; the kernel itself still assumes that ordered host dispatch.
 
-Some upstream host-only functionality is deliberately not ported. The reasons
-are documented in the plugin headers and `docs/KFM_PORT_SPEC.md`.
+Some upstream host-only functionality is deliberately not ported. The full
+registration matrix and the reason for every exclusion are in
+`docs/HOST_COVERAGE.md`; the plugin headers carry the implementation-level
+notes.
 
 ### KNNEDI3
 
@@ -122,12 +126,18 @@ machine-specific paths.
 
 ### CMake and CTest
 
-CMake covers the optional OpenCL harnesses, GRunT (Windows only), the first
-five KFM host plugins (KEdgeLevel, KTemporalNR, KDeband, MergeStatic,
-KNoiseClip), and the Python test suite. CTest registers the 33 runners, the
-inventory audit, the lint test and the optional OpenCL smoke test. It does not
-currently build the KDeblock, Analyze or KTGMC host plugins; use the batch
-scripts for those.
+CMake covers the optional OpenCL harnesses, GRunT (Windows only), all 10 host
+plugins (KEdgeLevel, KTemporalNR, KDeband, MergeStatic, KNoiseClip, KDeblock,
+Analyze, KTGMC Super/Analyse/Compensate) and their headless verification
+exes, plus the Python test suite. CTest registers the 33 runners, the
+inventory audit, the lint test and the optional OpenCL smoke test. Host
+targets are device-required at run time, so they are built but not registered
+as CTest cases.
+
+The embedded kernel headers are emitted as several adjacent raw-string
+literals so the VS2022 19.44 toolset (16 KB single-literal limit) can build
+the same plugins as VS2026; the batch scripts and CMake share
+`src/host/plugin/embed_cl.py`.
 
 ## Layout
 
@@ -138,6 +148,7 @@ docs/HOST_CONTRACT.md             on-rig host runner contract
 docs/MV_PORT_SPEC.md              KTGMC motion-engine model
 docs/BLOCKSEARCH_MODEL.md         block-search host model
 docs/KFM_PORT_SPEC.md             KFM family map
+docs/HOST_COVERAGE.md             shipped vs out-of-scope host registrations
 docs/AVSCUDA_PORT_SPEC.md         AvsCUDA family map
 docs/MASKTOOLS_PORT_SPEC.md       masktools map and 16-bit LUT defect
 docs/NNEDI3_PORT_SPEC.md          NNEDI3 map
@@ -166,38 +177,27 @@ compile and numeric verification.
 
 ## Known limitations
 
-- **KMDegrain 16-bit**: implemented in the kernels, but the headless verifier
-  only exercises 8-bit (`NI3` in the plugin header).
 - **KTGMC diagnostic/convert filters**: `KMSuperCheck`, `KMAnalyzeCheck`,
   `KMAnalyzeCheck2`, `KMVReplaceWithMV`, `MVReplaceWithKMV` and
   `KMPartialSuper` are not ported; `partial` input is rejected.
-- **KFM host gaps**: `KAnalyzeStatic`, `KSwitchFlag`, `KFMSuperShow`,
-  `KTelecine*`, `KDecombUCF*` and `QPClip`/`ShowQP`/`FrameType` are not
-  registered; see the plugin headers.
+- **KFM host gaps**: the complete shipped/out-of-scope matrix is
+  `docs/HOST_COVERAGE.md`. In short, `KAnalyzeStatic`, `KSwitchFlag`,
+  `KFMSuperShow`, `KTelecine*`, `KDecombUCF*`, `KPatchCombe`/`KFMSwitch`,
+  `KFMPad`, `KFMDecimate`/`AssumeDevice`, `QPClip`/`ShowQP`/`FrameType` and the
+  `KFM.cpp` debug/analysis family are intentionally not registered.
 - **KDeblock coverage**: the core golden covers `quality 0/1/2`; the default
   `quality=3` is not in the core golden, host-level sweeps cover 0/1/2/6, and
   merge covers 1..6. The QP constant mode is covered by the rig, not by the
   Python runner. The host now rejects `quality` outside 0..6.
-- **NNEDI3 test strength**: `run_nnedi3_compute.py` compares integer pixel
-  values as float bit patterns, so those particular comparisons are effectively
-  vacuous; the pre-rounding float check remains, but uses a relative tolerance.
-- **AvsCUDA float claims**: some float paths use tolerances (for example
-  merge 1e-6, resample 1e-4, `from_float` +/-1) while the specs sometimes call
-  them bit-exact. Integer paths remain exact.
 - **masktools**: the 16-bit collapse is a faithful upstream bug; 16-bit
   multi-input LUTs are unreachable in the shipped filter, and the 14-bit wording
   in one historical note was imprecise.
-- **KTGMC int3 ABI**: the host uses 16-byte `int3` staging plus repacking, not
-  the packed 12-byte layout described by the older `HOST_CONTRACT.md` section
-  6.1. `kt_calc_all_sad` is the packed exception.
 - **`kt_plane_sad`**: the port uses all columns and integer atomic accumulation,
   while upstream uses `width >> 2` and float reduction. It is not currently
   wired into a production host.
 - **kf_deblock race**: the kernel's overlapping accumulator stores are
   deterministic only with the host's split dispatch; a naive single launch can
   race, as in upstream CUDA.
-- **CMake coverage**: only the first five KFM plugins and GRunT are CMake
-  targets; the other host plugins use the Windows batch scripts.
 - **Windows builds**: the plugins require Windows, MSVC, AviSynth+ headers,
   an OpenCL SDK/import library and Python 3. The build scripts do not download
   SDKs.

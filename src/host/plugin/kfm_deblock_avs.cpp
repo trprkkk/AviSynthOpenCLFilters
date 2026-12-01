@@ -197,9 +197,10 @@
 //      vector — fixed; see deblockPlaneT.)
 //
 // GAPS (upstream AddFuncDeblock members NOT registered by this DLL — none of
-// them is a KDeblock device kernel):
-//   - QPClip("c"): pure host/props pass-through (copies the source's QP
-//     props onto a 2x2 Y8 MAGIC_KEY frame); no device kernel upstream.
+// them is a KDeblock device kernel; full matrix in docs/HOST_COVERAGE.md):
+//   - QPClip("c"): host-only QP carrier (copies the source's frame props onto
+//     a 2x2 Y8 frame and stores QPClipInfo in VideoInfo); no device kernel
+//     upstream.
 //   - ShowQP("c[nonb]b[dc]b"): QP-table viewer (kf_scale_qp exists in the
 //     .cl, ALG-VERIFIED, but the filter's frame assembly reads QP props and
 //     DrawTexts "No QP table ..." fallbacks; a debug view, not part of the

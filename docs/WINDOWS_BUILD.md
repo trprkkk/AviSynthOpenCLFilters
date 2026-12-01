@@ -93,11 +93,32 @@ Each script writes its plugin and test executable to
 `src\host\plugin\build_host\`. Run the `test_*.exe` produced by the script to
 execute the headless verification.
 
+## CMake targets
+
+When CMake can find the AviSynth+ headers and OpenCL (set `AVISYNTH_INCLUDE_DIR`
+and `OpenCL_INCLUDE_DIR`/`OpenCL_LIBRARY` if they are outside the normal search
+paths), the Windows build also provides all 10 host plugins and their headless
+verification executables:
+
+```bat
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
+  -DAVISYNTH_INCLUDE_DIR=C:/SDKs/AviSynthPlus ^
+  -DOpenCL_INCLUDE_DIR=C:/SDKs/OpenCL/include ^
+  -DOpenCL_LIBRARY=C:/SDKs/OpenCL/lib/x64/OpenCL.lib
+cmake --build build --config Release
+```
+
+The plugin targets are built but not registered with CTest because they need a
+working OpenCL device at run time. `host_embedded_headers` generates the shared
+kernel headers once, so the three KTGMC plugins can build in parallel.
+
 ## Notes
 
-- The `.bat` scripts are Windows/MSVC-specific. Linux builds should use the
-  CMake targets where available; CMake currently covers the first five KFM host
-  plugins, not the newer KTGMC/KDeblock/Analyze plugins.
+- The `.bat` scripts and the CMake host targets are Windows/MSVC-specific and
+  require AviSynth+ headers plus an OpenCL SDK/import library.
+- `embed_cl.py` splits each embedded kernel into adjacent raw-string literals
+  under 16 KB. This keeps the VS2022 19.44 toolset (C2026 single-literal limit)
+  working alongside VS2026.
 - The scripts do not download or vendor the AviSynth+ or OpenCL SDKs. They must
   be installed separately or provided through the environment variables above.
 - If `OpenCL.lib` is missing, set `OPENCL_LIB` to the directory containing it;

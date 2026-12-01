@@ -18,11 +18,11 @@ KTGMC kernels were. KDeband was chosen first (see docs/PORT_PLAN.md §5).
 | File | AVS functions | Port status here |
 |---|---|---|
 | `KDeband.cu` | `KTemporalNR`, `KDeband`, `KEdgeLevel` | **KDeband core done**; **KEdgeLevel done**; **KTemporalNR done** |
-| `KFMKernel.cu` | `KPatchCombe`, `KFMSwitch`, `KFMPad`, `KFMDecimate`, `AssumeDevice` | inventoried: host-only, no device kernels (see below; its only kernel dep `kl_merge` is ported as `kf_merge_block`) |
-| `CombingAnalyze.cu` | `KFMSuper`, `KCleanSuper`, `KPreCycleAnalyze(_Show)`, `KFMSuperShow`, `KTelecine(_Super)`, `KSwitchFlag`, `KContainsCombe`, `KCombeMask`, `KRemoveCombe` | **all 15 device kernels done** (see the section below); only host pipelines remain |
-| `Deblock.cu` | `KDeblock`, `QPClip`, `ShowQP`, `FrameType` | **all 11 device kernels transcribed and ALG-VERIFIED** (`kf_deblock`, `kf_make_qp_table`, `kf_deblock_show`, `kf_max_vh/v/h`, `kf_scale_qp`, `kf_sharpen_coeff`, `kf_merge_deblock`, `kf_sharpen`, `kf_show_sharpen_coeff`; QPClip is a no-op pass-through) |
-| `DecombeUCF.cu` | `KCFieldDiff`, `KCFrameDiffDup`, `KNoiseClip`, `KAnalyzeNoise`, `KDecombUCF*` | **device kernels 8/8 done** (KNoiseClip + 7 reductions, see below; only host pipelines remain) |
-| `MergeStatic.cu` | `KTemporalDiff`, `KAnalyzeStatic`, `KMergeStatic` | **all 6 pipeline kernels done** (KDeband.cu-style core; KAnalyzeStatic host glue in `kfm_filterbase.cl`/`kfm_mergestatic.cl`) |
+| `KFMKernel.cu` | `KPatchCombe`, `KFMSwitch`, `KFMPad`, `KFMDecimate`, `AssumeDevice` | inventoried: host-only, no device kernels (see below; its only kernel dep `kl_merge` is ported as `kf_merge_block`). None of these host registrations is shipped; see `docs/HOST_COVERAGE.md` |
+| `CombingAnalyze.cu` | `KFMSuper`, `KCleanSuper`, `KPreCycleAnalyze(_Show)`, `KFMSuperShow`, `KTelecine(_Super)`, `KSwitchFlag`, `KContainsCombe`, `KCombeMask`, `KRemoveCombe` | **all 15 device kernels done** (see the section below). Seven production host filters shipped; `KFMSuperShow`, `KTelecine*` and `KSwitchFlag` are out of scope with reasons in `docs/HOST_COVERAGE.md` |
+| `Deblock.cu` | `KDeblock`, `QPClip`, `ShowQP`, `FrameType` | **all 11 device kernels transcribed and ALG-VERIFIED** (`kf_deblock`, `kf_make_qp_table`, `kf_deblock_show`, `kf_max_vh/v/h`, `kf_scale_qp`, `kf_sharpen_coeff`, `kf_merge_deblock`, `kf_sharpen`, `kf_show_sharpen_coeff`). `KDeblock` is shipped; `QPClip` is a 2x2 Y8 QP-props carrier, `ShowQP` is a debug viewer and `FrameType` is a CPU run-time function; none is registered |
+| `DecombeUCF.cu` | `KCFieldDiff`, `KCFrameDiffDup`, `KNoiseClip`, `KAnalyzeNoise`, `KDecombUCF*` | **device kernels 8/8 done** (KNoiseClip + 7 reductions, see below). The four analysis functions are shipped; the five `KDecombUCF*` multi-clip consumers are out of scope (`docs/HOST_COVERAGE.md`) |
+| `MergeStatic.cu` | `KTemporalDiff`, `KAnalyzeStatic`, `KMergeStatic` | **all 6 pipeline kernels done** (KDeband.cu-style core; KAnalyzeStatic host glue in `kfm_filterbase.cl`/`kfm_mergestatic.cl`). `KTemporalDiff`/`KMergeStatic` shipped; `KAnalyzeStatic` host assembly is out of scope |
 
 ## Verified
 
@@ -32,7 +32,7 @@ The debanding core, faithful to the authoritative CPU twin `cpu_reduce_banding`
 (= CUDA `kl_reduce_banding`) in `KDeband.cu`. Per-pixel, integer-exact: for each
 pixel it draws a deterministic pseudo-random sampling offset (clamped to the
 image so no border padding is needed), averages in-range neighbours per
-`sample_mode` (0/1/2) and `blur_first`, and replaces the pixel only when the
+`sample` (0/1/2, internally `sample_mode`) and `blur_first`, and replaces the pixel only when the
 difference is within `thresh`. `// ALG-VERIFIED`:
 `python/run_kfm_deband.py` (300 cases) cross-checks a verbatim CPU mirror
 `sim/kfm_deband_ref.cpp` against an independent Python golden over sample modes
@@ -549,12 +549,13 @@ layouts, the 1/3-fold constant, unwritten flag borders).
   handoff in `docs/RIG_HANDOFF_KDEBLOCK.md` have graduated to
   `// ALG-VERIFIED` in `kfm_deblock.cl`; the rig file was emptied and deleted
   (handoff closed 2026-10-28).
-- Remaining KFM families: the DecombeUCF.cu host pipelines (KDecombUCF* —
-  heavy multi-clip sequencing; all 8 device kernels are done: KNoiseClip +
-  the 7 reductions in kfm_decombeucf.cl). Deblock QPClip is a pure
-  host/props filter with no device kernel
-  (FrameType is CPU-only); ShowQP's kernel `kl_scale_qp` is transcribed
-  (`kf_scale_qp`, `// ALG-VERIFIED`), its frame-assembly is host.
+- Remaining KFM host families: the DecombeUCF.cu multi-clip pipelines
+  (`KDecombUCF*`; all 8 device kernels are done: KNoiseClip + the 7
+  reductions in kfm_decombeucf.cl). Deblock `QPClip` is a 2x2 Y8 QP-props
+  carrier with no device kernel (`FrameType` is CPU-only); `ShowQP`'s kernel
+  `kl_scale_qp` is transcribed (`kf_scale_qp`, `// ALG-VERIFIED`), its
+  frame-assembly is a host debug viewer. The shipped/out-of-scope decision
+  for every registration is `docs/HOST_COVERAGE.md`.
 - `KFMFilterBase.cu` is now fully ported: `kl_copy_pad`/`kl_copy_pad_2plane`
   (also backing `KFMPad`) and `kl_max_extend_blocks_h/v` are `kf_copy_pad` /
   `kf_copy_pad_2plane` / `kf_max_extend_blocks_h/v` above, completing the

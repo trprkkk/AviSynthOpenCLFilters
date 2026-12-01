@@ -329,9 +329,11 @@ over whole-buffer allocations (no sub-buffers on this driver), KCombeMask's
 separable bilinear as the exact upstream CPU twin in host staging (its
 pre-offset interior-origin pointers need a sub-buffer), KRemoveCombe runs
 upstream's own `cpu_remove_combe2` twin, the DecombeUCF ±2-row pad ring). Not
-assembled (documented with reasons in the plugin header): `KSwitchFlag` /
+assembled (documented with reasons in the plugin header and the full
+registration matrix `docs/HOST_COVERAGE.md`): `KSwitchFlag` /
 `KFMSuperShow`, the `KTelecine*`/`KPatchCombe`/`KFMSwitch`/`KFMPad`/
-`KFMDecimate`/`AssumeDevice` KFMKernel.cu family (no ported `kfm_kernel.cl`),
+`KFMDecimate`/`AssumeDevice` KFMKernel.cu family (that file has no device
+kernels; its only dependency, `kl_merge`, is the ported `kf_merge_block`),
 the `KDecombUCF*` host decision machinery (no device kernels) and
 `KAnalyzeStatic` (kernels ported; shifted-buffer chain formulation deferred).
 No implemented class requires GRunT.

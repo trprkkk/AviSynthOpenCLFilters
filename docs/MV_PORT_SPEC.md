@@ -141,7 +141,7 @@ per-plane KTGMC kernels.
   `python/run_mv_search.py`).
   The MV I/O quartet `kt_load_mv`, `kt_store_mv`, `kt_load_mv_batch` (the degrain
   / compensate per-batch split + out copy-through), `kt_init_const_vec` (split /
-  recombine VECTOR int3 with the int2-vector + int-sad buffers; write the two
+  recombine int3-strided VECTOR staging with the int2-vector + int-sad buffers; write the two
   per-row sentinels slot -2 = zero-vector, slot -1 = globalMV*nPel) is
   ALG-VERIFIED (`run_mv_io.py`, 200+60 cases).
   The reduced-plane builder `kt_rb2b_bilinear_filtered` (separable (1,3,3,1)/8

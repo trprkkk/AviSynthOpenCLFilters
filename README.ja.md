@@ -25,10 +25,10 @@ CPU ミラー、独立した Python golden で構成しています。
 
 | ファミリ | カーネル数 | 状態 | 残っている注意点 |
 |---|---:|---|---|
-| **KTGMC** | 51 | コア motion パイプライン完成。KMSuper/KMAnalyse/KMCompensate/KMDegrain ホストプラグインを同梱 | 16-bit KMDegrain は実装済みだが headless 検証は 8-bit のみ。`KMSuperCheck` などの診断・変換系ヘルパは未移植 |
-| **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock, CombingAnalyze/DecombeUCF のホストプラグインを同梱 | `KAnalyzeStatic`, `KSwitchFlag`, `KFMSuperShow`, `KTelecine*`, `KDecombUCF*`, `QPClip`/`ShowQP`/`FrameType` などは意図的に未登録 |
-| **KNNEDI3** | 6 | 6/6 カーネルを移植し ALG-VERIFIED | compute ランナーの整数ピクセル比較は float bit 比較より弱い（既知の制約参照） |
-| **AvsCUDA** | 43 | 18/18 テンプレートを移植。2 個の float Conditional は RIG-COMPARED のみ | 一部の float golden は bit-exact ではなく許容誤差で比較している |
+| **KTGMC** | 51 | コア motion パイプライン完成。KMSuper/KMAnalyse/KMCompensate/KMDegrain ホストプラグインを同梱 | 16-bit KMDegrain は headless の P16 ケースで検証済み。`KMSuperCheck` などの診断・変換系ヘルパは未移植 |
+| **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock, CombingAnalyze/DecombeUCF のホストプラグインを同梱 | 未登録ホストの完全な一覧と理由は `docs/HOST_COVERAGE.md` |
+| **KNNEDI3** | 6 | 6/6 カーネルを移植し ALG-VERIFIED | 整数ピクセルと float bit を厳密比較（NaN payload のみ除外） |
+| **AvsCUDA** | 43 | 18/18 テンプレートを移植。2 個の float Conditional は RIG-COMPARED のみ | sandbox golden は bit-exact。実機側の float reduction 2 個のみ設計上許容誤差 |
 | **masktools** | 6 | 5/5 CUDA テンプレートを移植。16-bit LUT collapse を意図的に再現 | 16-bit 多入力 LUT は上流の出荷フィルタでは到達不能。14-bit の古い記述に誤りがあった |
 | **GRunT** | - | `third_party/grunt/` に verbatim で同梱 | CPU 専用 AviSynth プラグイン。CUDA 版は存在しない |
 
@@ -47,8 +47,9 @@ CPU ミラー、独立した Python golden で構成しています。
 
 `KMDegrain` は上流の出荷実装に合わせて delta 1/2 のみ対応します。
 `batch > 1` と `partial` 入力は明示的に拒否します。`limit` / `limitC` は
-上流 CUDA と同じく解析のみで適用しません。16-bit 経路は実装済みですが、
-headless 検証は 8-bit のみです。
+上流 CUDA と同じく解析のみで適用しません。16-bit 経路は、検証器の P16
+compensate と zero-weight degrain ケースで、上流の丸めなし 16-bit `>>11`
+tail まで含む独立オーバーラップモデルと比較しています。
 
 ### KFM
 
@@ -59,8 +60,8 @@ sharpen tail まで含みます。上流 CUDA 由来のオーバーラップタ�
 ホスト側の分割 dispatch で決定的にしています。カーネル単体を単一 launch で
 使うと競合し得ます。
 
-一部の上流ホスト専用フィルタは意図的に未移植です。理由はプラグインヘッダと
-`docs/KFM_PORT_SPEC.md` に記載しています。
+一部の上流ホスト専用フィルタは意図的に未移植です。全登録の一覧と除外理由は
+`docs/HOST_COVERAGE.md` に、実装レベルの詳細はプラグインヘッダに記載しています。
 
 ### KNNEDI3
 
@@ -116,11 +117,16 @@ SDK の期待レイアウトと環境変数は `docs/WINDOWS_BUILD.md` を参照
 
 ### CMake / CTest
 
-CMake は OpenCL ホストハーネス、GRunT（Windows のみ）、KFM の最初の 5 プラグイン
-（KEdgeLevel、KTemporalNR、KDeband、MergeStatic、KNoiseClip）、Python テストを
+CMake は OpenCL ホストハーネス、GRunT（Windows のみ）、全 10 ホストプラグイン
+（KEdgeLevel、KTemporalNR、KDeband、MergeStatic、KNoiseClip、KDeblock、
+Analyze、KTGMC Super/Analyse/Compensate）と各検証 exe、Python テストを
 対象にしています。CTest には 33 ランナー、inventory audit、lint、任意の OpenCL
-smoke test が登録されます。KDeblock、Analyze、KTGMC のホストプラグインは
-CMake 対象外なので、Windows ではバッチスクリプトを使ってください。
+smoke test が登録されます。ホストプラグインは実行時にデバイスが必要なため、
+ビルドのみで CTest には登録しません。
+
+埋め込みカーネルヘッダは複数の隣接 raw string literal に分割され、VS2022
+19.44 ツールセット（単一リテラル 16 KB 制限）でも VS2026 と同じプラグインを
+ビルドできます。バッチと CMake は `src/host/plugin/embed_cl.py` を共有します。
 
 ## 構成
 
@@ -131,6 +137,7 @@ docs/HOST_CONTRACT.md             実機ホストランナーの契約
 docs/MV_PORT_SPEC.md              KTGMC motion engine のモデル
 docs/BLOCKSEARCH_MODEL.md         ブロックサーチのホストモデル
 docs/KFM_PORT_SPEC.md             KFM ファミリの仕様
+docs/HOST_COVERAGE.md             同梱済み／対象外ホスト登録の一覧
 docs/AVSCUDA_PORT_SPEC.md         AvsCUDA ファミリの仕様
 docs/MASKTOOLS_PORT_SPEC.md       masktools と 16-bit LUT 不具合
 docs/NNEDI3_PORT_SPEC.md          NNEDI3 の仕様
@@ -158,33 +165,24 @@ SUPER、OpenCL 3.0 報告・`-cl-std=CL1.2` で、`cl_compile_all.py` は 44/44
 
 ## 既知の制約
 
-- **KMDegrain 16-bit**: カーネルは実装済みだが、headless 検証は 8-bit のみ
-  （プラグインヘッダの `NI3`）。
 - **KTGMC 診断・変換系**: `KMSuperCheck`、`KMAnalyzeCheck`、
   `KMAnalyzeCheck2`、`KMVReplaceWithMV`、`MVReplaceWithKMV`、
   `KMPartialSuper` は未移植。`partial` 入力は拒否。
-- **KFM ホスト側の未実装**: `KAnalyzeStatic`、`KSwitchFlag`、`KFMSuperShow`、
-  `KTelecine*`、`KDecombUCF*`、`QPClip`/`ShowQP`/`FrameType` は未登録。
+- **KFM ホスト側の未実装**: 完全な一覧は `docs/HOST_COVERAGE.md`。
+  `KAnalyzeStatic`、`KSwitchFlag`、`KFMSuperShow`、`KTelecine*`、
+  `KDecombUCF*`、`KPatchCombe`/`KFMSwitch`、`KFMPad`、
+  `KFMDecimate`/`AssumeDevice`、`QPClip`/`ShowQP`/`FrameType`、
+  `KFM.cpp` のデバッグ／解析系は意図的に未登録。
 - **KDeblock の検証範囲**: core golden は `quality 0/1/2`。デフォルトの
   `quality=3` は core golden に含まれず、ホスト側 sweep は 0/1/2/6、merge は
   1..6。QP 定数モードは rig のみ。ホストは `quality` が 0..6 の外なら拒否する。
-- **NNEDI3 テスト**: `run_nnedi3_compute.py` は整数ピクセル値を float の
-  bit pattern として比較するため、その部分は実質的に無効。丸め前 float の
-  比較は残っているが、相対許容誤差を使う。
-- **AvsCUDA の float**: merge 1e-6、resample 1e-4、`from_float` ±1 など、
-  一部は許容誤差で比較している。整数経路は exact。
 - **masktools**: 16-bit collapse は上流の不具合を忠実に再現。16-bit 多入力 LUT は
   出荷フィルタでは到達不能。14-bit の記述は過去のものが不正確。
-- **KTGMC の int3 ABI**: ホストは 16-byte `int3` staging と repack を使っており、
-  古い `HOST_CONTRACT.md` §6.1 の packed 12-byte 記述とは異なる。
-  `kt_calc_all_sad` だけが packed 例外。
 - **`kt_plane_sad`**: 移植版は全列と整数 atomic 加算。上流は `width >> 2` と
   float reduction。現在の本番ホストには未接続。
 - **`kf_deblock` 競合**: カーネルのオーバーラップ accumulator store は、
   ホストの分割 dispatch でのみ決定的。単純な単一 launch は上流 CUDA と同様に
   競合し得る。
-- **CMake の範囲**: 最初の 5 個の KFM プラグインと GRunT のみ。それ以外の
-  ホストプラグインは Windows バッチスクリプトを使う。
 - **Windows ビルド**: Windows、MSVC、AviSynth+ ヘッダ、OpenCL SDK/import lib、
   Python 3 が必要。SDK の自動ダウンロードは行わない。
 
