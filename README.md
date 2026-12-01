@@ -186,6 +186,9 @@ compile and numeric verification.
 - **KTGMC diagnostic/convert filters**: `KMSuperCheck`, `KMAnalyzeCheck`,
   `KMAnalyzeCheck2`, `KMVReplaceWithMV`, `MVReplaceWithKMV` and
   `KMPartialSuper` are not ported; `partial` input is rejected.
+- **KTGMC `Kernel.cu` utility filters**: the 25 registrations such as
+  `KRemoveGrain`/`KRepair`/`KGaussResize`/`KMerge*`/`KCopy` have ported
+  per-plane kernels but no host wrappers; use upstream CUDA KTGMC for them.
 - **KFM host gaps**: the complete shipped/out-of-scope matrix is
   `docs/HOST_COVERAGE.md`. In short, `KAnalyzeStatic`, `KSwitchFlag`,
   `KFMSuperShow`, `KTelecine*`, `KDecombUCF*`, `KPatchCombe`/`KFMSwitch`,

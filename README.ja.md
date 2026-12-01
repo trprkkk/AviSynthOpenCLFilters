@@ -175,6 +175,9 @@ SUPER、OpenCL 3.0 報告・`-cl-std=CL1.2` で、`cl_compile_all.py` は 44/44
 - **KTGMC 診断・変換系**: `KMSuperCheck`、`KMAnalyzeCheck`、
   `KMAnalyzeCheck2`、`KMVReplaceWithMV`、`MVReplaceWithKMV`、
   `KMPartialSuper` は未移植。`partial` 入力は拒否。
+- **KTGMC `Kernel.cu` ユーティリティ**: `KRemoveGrain`/`KRepair`/
+  `KGaussResize`/`KMerge*`/`KCopy` など 25 個は per-plane カーネル移植済み
+  だがホストラッパー未同梱。上流 CUDA KTGMC を使用。
 - **KFM ホスト側の未実装**: 完全な一覧は `docs/HOST_COVERAGE.md`。
   `KAnalyzeStatic`、`KSwitchFlag`、`KFMSuperShow`、`KTelecine*`、
   `KDecombUCF*`、`KPatchCombe`/`KFMSwitch`、`KFMPad`、
