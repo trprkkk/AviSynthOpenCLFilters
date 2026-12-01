@@ -60,6 +60,7 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
       OUTPUT ${KEL_CL_EMBEDDED}
       COMMAND ${Python3_EXECUTABLE} ${KEL_PLUGIN_DIR}/embed_cl.py
       DEPENDS ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_edgelevel.cl
+              ${KEL_PLUGIN_DIR}/embed_cl.py
       WORKING_DIRECTORY ${KEL_PLUGIN_DIR}
       COMMENT "Embedding kfm_edgelevel.cl")
   endif()
@@ -86,6 +87,7 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
               ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_temporalnr.cl
               ${KTN_CL_EMBEDDED} kfm_temporalnr_cl_src
       DEPENDS ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_temporalnr.cl
+              ${KEL_PLUGIN_DIR}/embed_cl.py
       WORKING_DIRECTORY ${KEL_PLUGIN_DIR}
       COMMENT "Embedding kfm_temporalnr.cl")
   endif()
@@ -112,6 +114,7 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
               ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_deband.cl
               ${KDB_CL_EMBEDDED} kfm_deband_cl_src
       DEPENDS ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_deband.cl
+              ${KEL_PLUGIN_DIR}/embed_cl.py
       WORKING_DIRECTORY ${KEL_PLUGIN_DIR}
       COMMENT "Embedding kfm_deband.cl")
   endif()
@@ -139,6 +142,7 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
               ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_mergestatic.cl
               ${KMS_CL_EMBEDDED} kfm_mergestatic_cl_src
       DEPENDS ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_mergestatic.cl
+              ${KEL_PLUGIN_DIR}/embed_cl.py
       WORKING_DIRECTORY ${KEL_PLUGIN_DIR}
       COMMENT "Embedding kfm_mergestatic.cl")
   endif()
@@ -165,6 +169,7 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
               ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_noiseclip.cl
               ${KNC_CL_EMBEDDED} kfm_noiseclip_cl_src
       DEPENDS ${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_noiseclip.cl
+              ${KEL_PLUGIN_DIR}/embed_cl.py
       WORKING_DIRECTORY ${KEL_PLUGIN_DIR}
       COMMENT "Embedding kfm_noiseclip.cl")
   endif()
@@ -180,6 +185,74 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
   add_executable(test_kfm_noiseclip ${KEL_PLUGIN_DIR}/test_kfm_noiseclip.cpp)
   target_include_directories(test_kfm_noiseclip PRIVATE ${AVISYNTH_INCLUDE_DIR})
   set_target_properties(test_kfm_noiseclip PROPERTIES CXX_STANDARD 17)
+
+  # --- Remaining five host plugins (KDeblock, KFM Analyze, KTGMC Super /
+  # Analyse / Compensate).  Their embedded kernel headers are generated once
+  # into the plugin directory (the same location the batch scripts use) and
+  # shared through one custom target, so the three KTGMC plugins do not race
+  # on ktgmc_motion_cl.h.  Device-required at run time, so no add_test here;
+  # the verification exes are still built. ----------------------------------
+  if(Python3_FOUND)
+    set(HOST_EMBED_HEADERS)
+    macro(embed_plugin_header cl_path header_name symbol)
+      set(_hdr ${KEL_PLUGIN_DIR}/${header_name})
+      add_custom_command(
+        OUTPUT ${_hdr}
+        COMMAND ${Python3_EXECUTABLE} ${KEL_PLUGIN_DIR}/embed_cl.py
+                ${cl_path} ${_hdr} ${symbol}
+        DEPENDS ${cl_path} ${KEL_PLUGIN_DIR}/embed_cl.py
+        COMMENT "Embedding ${cl_path}")
+      list(APPEND HOST_EMBED_HEADERS ${_hdr})
+    endmacro()
+
+    embed_plugin_header(${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_deblock.cl
+                        kfm_deblock_cl.h kfm_deblock_cl_src)
+    embed_plugin_header(${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_combinganalyze.cl
+                        kfm_combinganalyze_cl.h kfm_combinganalyze_cl_src)
+    embed_plugin_header(${CMAKE_SOURCE_DIR}/src/opencl/kfm/kernels/kfm_decombeucf.cl
+                        kfm_decombeucf_cl.h kfm_decombeucf_cl_src)
+    embed_plugin_header(${CMAKE_SOURCE_DIR}/src/opencl/ktgmc/kernels/ktgmc_simple.cl
+                        ktgmc_simple_cl.h ktgmc_simple_cl_src)
+    embed_plugin_header(${CMAKE_SOURCE_DIR}/src/opencl/ktgmc/kernels/ktgmc_motion.cl
+                        ktgmc_motion_cl.h ktgmc_motion_cl_src)
+    embed_plugin_header(${CMAKE_SOURCE_DIR}/src/opencl/ktgmc/kernels/ktgmc_search.cl
+                        ktgmc_search_cl.h ktgmc_search_cl_src)
+
+    add_custom_target(host_embedded_headers DEPENDS ${HOST_EMBED_HEADERS})
+
+    function(add_embedded_ocl_plugin target cpp)
+      cmake_parse_arguments(P "" "" "TESTS" ${ARGN})
+      add_library(${target} SHARED
+                  ${KEL_PLUGIN_DIR}/${cpp}
+                  ${CMAKE_SOURCE_DIR}/src/host/ocl_host.cpp)
+      target_include_directories(${target} PRIVATE
+                                 ${KEL_PLUGIN_DIR}
+                                 ${CMAKE_SOURCE_DIR}/src/host
+                                 ${AVISYNTH_INCLUDE_DIR})
+      target_link_libraries(${target} PRIVATE OpenCL::OpenCL)
+      set_target_properties(${target} PROPERTIES CXX_STANDARD 17
+                            OUTPUT_NAME "${target}")
+      add_dependencies(${target} host_embedded_headers)
+      foreach(test_src IN LISTS P_TESTS)
+        get_filename_component(test_name ${test_src} NAME_WE)
+        add_executable(${test_name} ${KEL_PLUGIN_DIR}/${test_src})
+        target_include_directories(${test_name} PRIVATE
+                                   ${KEL_PLUGIN_DIR} ${AVISYNTH_INCLUDE_DIR})
+        set_target_properties(${test_name} PROPERTIES CXX_STANDARD 17)
+      endforeach()
+    endfunction()
+
+    add_embedded_ocl_plugin(kfm_deblock_avs kfm_deblock_avs.cpp
+      TESTS test_kfm_deblock.cpp)
+    add_embedded_ocl_plugin(kfm_analyze_avs kfm_analyze_avs.cpp
+      TESTS test_kfm_analyze.cpp)
+    add_embedded_ocl_plugin(ktgmc_super_avs ktgmc_super_avs.cpp
+      TESTS test_ktgmc_super.cpp)
+    add_embedded_ocl_plugin(ktgmc_analyse_avs ktgmc_analyse_avs.cpp
+      TESTS test_ktgmc_analyse.cpp)
+    add_embedded_ocl_plugin(ktgmc_compensate_avs ktgmc_compensate_avs.cpp
+      TESTS test_ktgmc_compensate.cpp)
+  endif()
 endif()
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
