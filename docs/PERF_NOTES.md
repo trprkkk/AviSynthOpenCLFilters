@@ -57,7 +57,7 @@ pattern; **bold** = the file's main perf consideration.
 
 | File (kernels) | Mapping | Mem pattern | Notes |
 |---|---|---|---|
-| ktgmc_simple.cl (26) | 1 thread/px, 2-D | row-contiguous, coalesced | `int2/int3` MV buffers: host layout hazard, probe first (HOST_CONTRACT §2). `kt_plane_sad`: **per-pixel `atomic_add` into one global** (§3). Rest: pure elementwise, any decomposition. |
+| ktgmc_simple.cl (26) | 1 thread/px, 2-D | row-contiguous, coalesced | `int2/int3` MV buffer layouts are documented in HOST_CONTRACT §2 (`int3` is 16-byte on the tested runtimes; packed 12-byte only for the packed-int kernels). `kt_plane_sad`: **per-pixel `atomic_add` into one global** (§3). Rest: pure elementwise, any decomposition. |
 | ktgmc_motion.cl (24) | mostly 1:1 1-D/2-D; `kt_degrain_patch` 3-D `(BS,BS,nBlk)`; `kt_mean/most_freq_mv` (1,nRows); + graduated `kt_prepare_degrain`/`kt_prepare_compensate` (2-D `(nBlkX,nBlkY)`) | row-contiguous; degrain gathers ref blocks via MV | `kt_scene_change(_x2)`: data-conditional per-item atomics. (1,N) grids are one thread/row — trivially small kernels, fine. Pad kernels: §1. |
 | ktgmc_search.cl (1, ALG-VERIFIED 2026-10-28) | **one work-item per (batch, blkx), blky serial inside**; host enqueues nBlkX 1-item dispatches per batch on the in-order queue | per-column block walk: SAD tiles over clipped ref blocks; predictor slots in the int2 vectors allocation (pitch 4+2n) | The single-work-item-per-column decomposition is a **deliberate correctness-first choice** (reproduces the `CPU_EMU=true` deterministic scalar path and the `ANALYZE_SYNC=1` dependency without atomics/fences — `BLOCKSEARCH_MODEL.md` §8b.2), **not** a performance claim: GPU utilisation is poor (1 active thread per dispatch, nBlkX dispatches serialised). Parallel-per-block decomposition is only safe when ANALYZE_SYNC=0; a column-parallel (nBlkX concurrent work-items, each walking blky serially) form is the natural first optimisation, then tile-parallel SAD. Future work (§7). |
 | kfm_filterbase.cl (19) | 1:1; `kf_copy(_2plane)` 3-D batch | contiguous | padh/padv border geometry is a RIG seam (host contract). No local use. |
@@ -105,7 +105,8 @@ order-exact (no correctness concern); this is purely about contention:
   cover the scalar form; the vector form must be shown lane-identical).
 - **Structural vectors** (part of the data model, not an optimisation):
   ktgmc `int2/int3` motion vectors. The perf angle is nil; the interop
-  angle is the `int3` padding hazard (HOST_CONTRACT.md §2 — probe on rig).
+  angle is the HOST_CONTRACT §2 layout: `int3` uses 16-byte staging, while
+  packed 12-byte triples apply only to kernels declaring `int*`.
 - **No implicit vectorization dependencies**: no kernel relies on the
   compiler auto-vectorizing scalar code for *correctness* (all loop bounds
   are scalar-exact). Any auto-vectorization is pure upside.
