@@ -6,10 +6,13 @@ separate: `docs/KFM_PORT_SPEC.md` and `docs/MV_PORT_SPEC.md` list the device
 kernels, and the inventory audit counts them. `ALG-VERIFIED` never implies a
 host filter exists; it only means the mirror and golden agree.
 
-The rule used here: a missing filter is acceptable only when its host
-pipeline is debug-only, depends on an upstream data format this repository
-does not port, or is a convenience pass-through that production scripts do
-not need. None of the exclusions hides an unported kernel that the shipped
+The rule used here: a missing host filter is acceptable when its pipeline is
+debug-only, depends on an upstream data format this repository does not port,
+is a convenience pass-through that production scripts do not need, or belongs
+to a standalone upstream filter family outside the shipped host surface.
+The last case is a deliberate scope decision, not a claim that the kernels
+are missing: the `Kernel.cu` utility family is kernel-ported and listed
+below. None of the exclusions hides an unported kernel that the shipped
 plugins could call.
 
 ## KTGMC (`upstream/KTGMC/MV.cpp`, `AddFuncMV`)
