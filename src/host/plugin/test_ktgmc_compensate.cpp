@@ -685,7 +685,123 @@ int main(int argc, char** argv) {
                                           ywin, uvwin, "P16 degrain2-zero");
                 check(d == 0, "P16 zero-weight degrain2 matches overlap model");
             }
+
+            // P16 alias registration (KMSuper / KMAnalyse): same filters
+            // under the upstream names.  Checked here, early in the run,
+            // while the process still holds few OpenCL filters — see the
+            // shutdown note below.
+            {
+                PClip aliasSuper = nullptr, aliasMV = nullptr;
+                caseSuperAnalyse(env, "P16 super+analyse (alias)", srcClip,
+                                 aliasSuper, aliasMV, "KMSuper", "KMAnalyse");
+            }
         }
+    }
+
+    // ---- F2. 16-bit seam sweep: the 8-bit A/A2/B/C/D seams at PX=ushort ----
+    // The F cases above pin the 16-bit >>11 tail with zero-motion /
+    // zero-weight known answers.  This sweep walks every host seam the 8-bit
+    // regression sweep covers, so the 16-bit staging (pitch, slice staging,
+    // frame props, exact source copies) is exercised the same way:
+    //   A  invalid MV frame -> child frame returned untouched (exact)
+    //   A2 frame-level scene change -> source copy (exact)
+    //   B  sad >= thSAD static pRef0 blocks -> (src * window) >> 11 (model)
+    //   C  zero ref weights with real (nonzero) MVs -> (src * window) >> 11
+    //   D  unusable far slice -> degrain2 == degrain1 (exact, real weights)
+    // The source MOVES (4,2/frame) like the 8-bit sweep, and the static /
+    // zero-weight seams use thSAD=0: "sad >= thSAD" then holds for every
+    // block at every bit depth, whereas thSAD=1 only selects those paths at
+    // 8-bit scale (its scaled threshold outruns this pattern's SADs at 16
+    // bits).
+    {
+        VideoInfo vi = viFor(env, "YUV420P16");
+        PClip srcClip(new ShiftSource(vi));
+        PClip super = nullptr, mvNear = nullptr, mvFar = nullptr;
+        caseSuperAnalyse(env, "P16 seam super+analyse", srcClip, super, mvNear,
+                         "KMSuperOCL", "KMAnalyseOCL");
+        check(super && mvNear, "P16 seam clips");
+        if (super && mvNear) {
+            const KMVParam* par = KMVParam::GetParam(mvNear->GetVideoInfo(), env);
+            OverlapWinModel ywin(16, 8, par->levelInfo[0].nBlkX,
+                                 par->levelInfo[0].nBlkY);
+            OverlapWinModel uvwin(8, 4, par->levelInfo[0].nBlkX,
+                                  par->levelInfo[0].nBlkY);
+
+            // A. frame 0 has refIndex -1 and KMVIsValid=0
+            PClip comp = nullptr;
+            caseCompensateEx(env, "P16 invalid MV compensate", srcClip, super,
+                             mvNear, 10000, 100.0, 400, 130, comp);
+            if (comp) {
+                int d = diffFrames(comp, 0, srcClip, 0, env, vi, "P16 invalid MV");
+                check(d == 0, "P16 compensate invalid MV frame 0 returns source");
+            }
+
+            // A2. tiny thSCD1 makes every block count as scene-changed
+            PClip compSC = nullptr;
+            caseCompensateEx(env, "P16 scene-change compensate", srcClip, super,
+                             mvNear, 10000, 100.0, 1, 0, compSC);
+            if (compSC) {
+                int d = diffFrames(compSC, 2, srcClip, 2, env, vi,
+                                   "P16 scene-change");
+                check(d == 0, "P16 compensate scene-change frame returns source");
+            }
+
+            // B. thSAD=0 selects the static pRef0 plane for every block at
+            //    every bit depth; at 16 bits the compensated value carries
+            //    the unrounded >>11 tail, so the expectation is the overlap
+            //    model on the current frame.
+            PClip compStatic = nullptr;
+            caseCompensateEx(env, "P16 static-ref compensate", srcClip, super,
+                             mvNear, 0, 100.0, 400, 130, compStatic);
+            if (compStatic) {
+                int d = diffFramesModel16(compStatic, 2, srcClip, 2, env, vi,
+                                          ywin, uvwin, "P16 static-ref");
+                check(d == 0, "P16 static-ref blocks match overlap model");
+            }
+
+            // C. thSAD=0 zeroes every ref weight (WSrc carries the window
+            //    sum) while the MVs are real (the source moves), exercising
+            //    the 16-bit staging with nonzero vectors and zero weights.
+            PClip dg1zero = nullptr;
+            caseDegrain1Ex(env, "P16 degrain1 zero-weight real MVs", srcClip,
+                           super, mvNear, mvNear, 0, 0, dg1zero);
+            if (dg1zero) {
+                int d = diffFramesModel16(dg1zero, 2, srcClip, 2, env, vi,
+                                          ywin, uvwin, "P16 degrain1-zero");
+                check(d == 0, "P16 zero-weight degrain (real MVs) matches model");
+            }
+
+            // D. the delta=2 (far) MV clip is unusable at frame 1, so
+            //    KMDegrain2 must equal KMDegrain1 built from the near clip,
+            //    with real (nonzero) 16-bit weights in the kept slice.
+            mvFar = analyseFromSuper(env, "P16 seam analyse delta=2", super,
+                                     false, 2, "KMAnalyseOCL");
+            if (mvFar) {
+                PClip dg1 = nullptr, dg2 = nullptr;
+                caseDegrain1Ex(env, "P16 degrain1 near", srcClip, super,
+                               mvNear, mvNear, 400, 400, dg1);
+                caseDegrain2(env, "P16 degrain2 near+far", srcClip, super,
+                             mvNear, mvNear, mvFar, mvFar, 400, 400, dg2);
+                if (dg1 && dg2) {
+                    int d = diffFrames(dg2, 1, dg1, 1, env, vi,
+                                       "P16 degrain2-slice");
+                    check(d == 0, "P16 degrain2 unusable far slice == degrain1");
+                    int dsrc = diffFrames(dg2, 1, srcClip, 1, env, vi,
+                                          "P16 degrain2-slice");
+                    check(dsrc != 0,
+                          "P16 degrain2 far-unusable frame is still blended");
+                }
+            }
+        }
+    }
+
+    // ---- F3. 16-bit alias registration (KMSuper / KMAnalyse) ----
+    if (!(getenv("COMP_SKIP") && strchr(getenv("COMP_SKIP"), '3'))) {
+        VideoInfo vi = viFor(env, "YUV420P16");
+        PClip srcClip(new ShiftSource(vi, 0, 0));
+        PClip super = nullptr, mv = nullptr;
+        caseSuperAnalyse(env, "P16 super+analyse (alias)", srcClip, super, mv,
+                         "KMSuper", "KMAnalyse");
     }
 
     fprintf(stderr, "cases=%d failures=%d\n", g_cases, g_failures);
