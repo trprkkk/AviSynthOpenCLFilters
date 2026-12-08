@@ -11,9 +11,9 @@ debug-only, depends on an upstream data format this repository does not port,
 is a convenience pass-through that production scripts do not need, or belongs
 to a standalone upstream filter family outside the shipped host surface.
 The last case is a deliberate scope decision, not a claim that the kernels
-are missing: the `Kernel.cu` utility family is kernel-ported and listed
-below. None of the exclusions hides an unported kernel that the shipped
-plugins could call.
+are missing: the `Kernel.cu` utility family is kernel-ported, five of its
+members ship as host wrappers, and the rest are listed below. None of the
+exclusions hides an unported kernel that the shipped plugins could call.
 
 ## KTGMC (`upstream/KTGMC/MV.cpp`, `AddFuncMV`)
 
@@ -30,15 +30,17 @@ plugins could call.
 ## KTGMC (`upstream/KTGMC/Kernel.cu`, 25 utility filters)
 
 `ktgmc_simple.cl` contains the per-plane kernels behind these registrations
-and they are ALG-VERIFIED, but the shipped KTGMC DLLs deliberately expose
-only the `MV.cpp` motion pipeline. These utility filters are out of scope as
-host wrappers in this repository:
+and they are ALG-VERIFIED. The eleventh host plugin (`ktgmc_utility_avs.dll`)
+ships five of them with their upstream signatures verbatim:
+`KRemoveGrain`, `KRepair`, `KMerge`, `KMergeLuma`, `KMergeChroma`.
+
+The remaining 20 are out of scope as host wrappers:
 
 | Group | Upstream functions | Status |
 |---|---|---|
 | Bob / temporal | `KTGMC_Bob`, `KBinomialTemporalSoften` | Out of scope (kernels ported) |
-| Spatial | `KRemoveGrain`, `KRepair`, `KVerticalCleaner`, `KGaussResize`, `KInpandVerticalX2`, `KExpandVerticalX2` | Out of scope (kernels ported) |
-| Masktools-style | `KMakeDiff`, `KAddDiff`, `KLogic`, `KMerge`, `KMergeLuma`, `KMergeChroma` | Out of scope (kernels ported) |
+| Spatial | `KVerticalCleaner`, `KGaussResize`, `KInpandVerticalX2`, `KExpandVerticalX2` | Out of scope (kernels ported) |
+| Masktools-style | `KMakeDiff`, `KAddDiff`, `KLogic` | Out of scope (kernels ported) |
 | KTGMC helpers | `KTGMC_BobShimmerFixesMerge`, `KTGMC_VResharpen`, `KTGMC_Resharpen`, `KTGMC_LimitOverSharpen`, `KTGMC_ToFullRange`, `KTGMC_TweakSearchClip`, `KTGMC_LosslessProc`, `KTGMC_ErrorAdjust` | Out of scope (kernels ported) |
 | Weave / copy | `KDoubleWeave`, `KWeave`, `KCopy` | Out of scope (kernels ported) |
 

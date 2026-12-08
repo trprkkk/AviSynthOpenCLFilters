@@ -256,6 +256,8 @@ if(WIN32 AND OpenCL_FOUND AND AVISYNTH_INCLUDE_DIR)
       TESTS test_ktgmc_analyse.cpp)
     add_embedded_ocl_plugin(ktgmc_compensate_avs ktgmc_compensate_avs.cpp
       TESTS test_ktgmc_compensate.cpp)
+    add_embedded_ocl_plugin(ktgmc_utility_avs ktgmc_utility_avs.cpp
+      TESTS test_ktgmc_utility.cpp)
   endif()
 endif()
 
