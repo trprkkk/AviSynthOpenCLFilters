@@ -54,9 +54,9 @@ is hidden here.
 |---|---|---|
 | `KTemporalNR`, `KDeband`, `KEdgeLevel` | Shipped | `*OCL` + upstream-name aliases; `sample` is the upstream KDeband name |
 | `KDeblock` | Shipped | `KDeblockOCL` + alias; core golden covers `quality` 0/1/2, host sweeps 0/1/2/6 |
-| `QPClip` | Out of scope | Builds a 2x2 `MAGIC_KEY` Y8 carrier for QP props; no device work. `KDeblock` reads the QP frame props directly |
+| `QPClip` | Shipped | Host-only 2x2 `MAGIC_KEY` Y8 carrier by `kfm_deblock_avs.dll` (props copied verbatim, `QPClipInfo` in VideoInfo); no device work. `KDeblock` reads the QP frame props directly |
 | `ShowQP` | Out of scope | Debug QP-table viewer; `kf_scale_qp` exists but the filter is frame assembly + DrawText fallbacks |
-| `FrameType` | Out of scope | Run-time environment function (`current_frame` + `FrameType` prop), not a clip filter |
+| `FrameType` | Shipped | Run-time environment function by `kfm_deblock_avs.dll` (`current_frame` + `FrameType` prop), not a clip filter |
 | `KTemporalDiff`, `KMergeStatic` | Shipped | `*OCL` + aliases |
 | `KAnalyzeStatic` | Out of scope | Kernels are ported; five of seven host stages are shifted-buffer halo writers whose assembly is deferred (see the MergeStatic plugin header) |
 | `KFMSuper`, `KCleanSuper`, `KPreCycleAnalyze`, `KPreCycleAnalyzeShow` | Shipped | `*OCL` + aliases |

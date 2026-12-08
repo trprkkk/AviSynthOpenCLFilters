@@ -1,4 +1,4 @@
-﻿// test_kfm_deblock.cpp 窶・headless verification of the KDeblockOCL AviSynth+
+// test_kfm_deblock.cpp 窶・headless verification of the KDeblockOCL AviSynth+
 // plugin (sixth host plugin of the OpenCL port; KFM/Deblock.cu KDeblock +
 // QPForDeblock + SharpenFilter tail) against a CPU reference computed in this
 // exe.
@@ -1439,6 +1439,195 @@ int main(int argc, char** argv) {
             ++g_failures;
         }
         ++g_cases;
+    }
+
+    // ---- QPClip: host-only QP carrier (upstream Deblock.cu:52-91) ----
+    {
+        // local helpers (this file's other cases inline their invokes)
+        auto invokeClip = [&](const char* fn, AVSValue* args, int n,
+                              const char* tag) -> PClip {
+            try {
+                AVSValue ret = env->Invoke(fn, AVSValue(args, n));
+                if (!ret.IsClip()) {
+                    printf("[FAIL] %s: Invoke did not return a clip\n", tag);
+                    ++g_failures; ++g_cases;
+                    return nullptr;
+                }
+                return ret.AsClip();
+            } catch (const AvisynthError& e) {
+                printf("[FAIL] %s: Invoke threw: %s\n", tag, e.msg);
+                ++g_failures; ++g_cases;
+                return nullptr;
+            }
+        };
+        auto safeGetFrame = [&](PClip c, int n, const char* tag) -> PVideoFrame {
+            if (!c) return PVideoFrame();
+            try {
+                return c->GetFrame(n, env);
+            } catch (const AvisynthError& e) {
+                printf("[FAIL] %s: GetFrame(%d) threw: %s\n", tag, n, e.msg);
+                ++g_failures; ++g_cases;
+                return PVideoFrame();
+            }
+        };
+        printf("autoload OK (QPClipOCL/QPClip/FrameTypeOCL/FrameType: %d %d %d %d)\n",
+               (int)env->FunctionExists("QPClipOCL"), (int)env->FunctionExists("QPClip"),
+               (int)env->FunctionExists("FrameTypeOCL"), (int)env->FunctionExists("FrameType"));
+        if (!env->FunctionExists("QPClipOCL") || !env->FunctionExists("FrameType")) {
+            printf("[FAIL] QPClip/FrameType not registered\n");
+            ++g_failures;
+        }
+        ++g_cases;
+
+        // a source whose frames carry props (PropSource-style local clip)
+        class PropSource : public IClip {
+            VideoInfo vi_;
+        public:
+            explicit PropSource(VideoInfo vi) : vi_(vi) {}
+            PVideoFrame __stdcall GetFrame(int n, IScriptEnvironment* env) {
+                PVideoFrame f = env->NewVideoFrame(vi_);
+                AVSMap* m = env->getFramePropsRW(f);
+                env->propSetInt(m, "TestMarker", 42 + n,
+                                AVSPropAppendMode::PROPAPPENDMODE_REPLACE);
+                env->propSetInt(m, "FrameType", (n % 3) + 1,
+                                AVSPropAppendMode::PROPAPPENDMODE_REPLACE);
+                return f;
+            }
+            bool __stdcall GetParity(int) { return false; }
+            void __stdcall GetAudio(void*, int64_t, int64_t, IScriptEnvironment*) {}
+            int __stdcall SetCacheHints(int, int) { return 0; }
+            const VideoInfo& __stdcall GetVideoInfo() { return vi_; }
+        };
+        VideoInfo pvi = makeSrcVi(64, 48, VideoInfo::CS_YV12, 3, 1, 1);
+        PClip propSrc(new PropSource(pvi));
+
+        AVSValue qpArgs[1] = { AVSValue(propSrc) };
+        PClip qp = invokeClip("QPClipOCL", qpArgs, 1, "QPClipOCL");
+        if (qp) {
+            // clip-level contract: 2x2 Y8 carrier, magic key in sample_type,
+            // audio killed, num_frames preserved
+            const VideoInfo& qvi = qp->GetVideoInfo();
+            printf("[CHECK] QPClip vi: %dx%d Y8=%d sample_type=%08X audio=%d frames=%d\n",
+                   qvi.width, qvi.height, (int)(qvi.pixel_type == VideoInfo::CS_Y8),
+                   (unsigned)qvi.sample_type, (int)(qvi.audio_samples_per_second == 0),
+                   qvi.num_frames);
+            if (!(qvi.width == 2 && qvi.height == 2 &&
+                  qvi.pixel_type == VideoInfo::CS_Y8 &&
+                  qvi.sample_type == 0x6180FDF8 &&
+                  qvi.audio_samples_per_second == 0 &&
+                  qvi.num_frames == pvi.num_frames)) {
+                printf("[FAIL] QPClip carrier VideoInfo does not match upstream\n");
+                ++g_failures;
+            }
+            ++g_cases;
+
+            // per-frame contract: props copied onto the dummy frame
+            PVideoFrame qf = safeGetFrame(qp, 1, "QPClip");
+            PVideoFrame sf = safeGetFrame(propSrc, 1, "QPClip");
+            if (qf && sf) {
+                int err = 1, serr = 1;
+                int64_t got = env->propGetInt(env->getFramePropsRO(qf),
+                                              "TestMarker", 0, &err);
+                int64_t want = env->propGetInt(env->getFramePropsRO(sf),
+                                               "TestMarker", 0, &serr);
+                if (err || serr || got != want) {
+                    printf("[FAIL] QPClip props: TestMarker %lld != %lld (err %d)\n",
+                           (long long)got, (long long)want, err);
+                    ++g_failures;
+                } else {
+                    printf("[PASS] QPClip copies frame props (TestMarker=%lld)\n",
+                           (long long)got);
+                }
+                ++g_cases;
+            }
+
+            // KDeblock accepts the QPClip carrier end-to-end (the props the
+            // QP reader needs ride along through CopyFrameProps)
+            {
+                // probe 1: no qpclip (defaults) — isolates the carrier
+                try {
+                    AVSValue dargs0[2] = { AVSValue(propSrc) };
+                    PClip d0 = invokeClip("KDeblockOCL", dargs0, 1, "KDeblock(noqp)");
+                    PVideoFrame f0 = safeGetFrame(d0, 0, "KDeblock(noqp)");
+                    if (f0) printf("[PASS] KDeblock without qpclip works\n");
+                    ++g_cases;
+                } catch (const AvisynthError& e) {
+                    printf("[FAIL] KDeblock without qpclip threw: %s\n", e.msg);
+                    ++g_failures; ++g_cases;
+                }
+                // probe 2: raw propSrc as the qpclip (full YV12 geometry)
+                try {
+                    AVSValue dargsR[10] = { AVSValue(propSrc), AVSValue(), AVSValue(),
+                                            AVSValue(), AVSValue(), AVSValue(propSrc),
+                                            AVSValue(), AVSValue(), AVSValue(),
+                                            AVSValue() };
+                    PClip dr = invokeClip("KDeblockOCL", dargsR, 10, "KDeblock(rawqp)");
+                    PVideoFrame fr = safeGetFrame(dr, 0, "KDeblock(rawqp)");
+                    if (fr) printf("[PASS] KDeblock with raw qpclip works\n");
+                    ++g_cases;
+                } catch (const AvisynthError& e) {
+                    printf("[FAIL] KDeblock with raw qpclip threw: %s\n", e.msg);
+                    ++g_failures; ++g_cases;
+                }
+            }
+            try {
+                AVSValue dargs[10] = { AVSValue(propSrc), AVSValue(), AVSValue(),
+                                       AVSValue(), AVSValue(), AVSValue(qp),
+                                       AVSValue(), AVSValue(), AVSValue(),
+                                       AVSValue() };
+                PClip dbg = invokeClip("KDeblockOCL", dargs, 10, "KDeblock(QPClip)");
+                if (dbg) {
+                    PVideoFrame df = safeGetFrame(dbg, 0, "KDeblock(QPClip)");
+                    if (!df) {
+                        printf("[FAIL] KDeblock with QPClip produces no frame\n");
+                        ++g_failures;
+                    } else {
+                        printf("[PASS] KDeblock with QPClip produces a frame\n");
+                    }
+                    ++g_cases;
+                }
+            } catch (const AvisynthError& e) {
+                printf("[FAIL] KDeblock(QPClip) threw: %s\n", e.msg);
+                ++g_failures; ++g_cases;
+            }
+        }
+
+        // FrameType: outside a runtime environment it must throw
+        {
+            AVSValue ftArgs[1] = { AVSValue(propSrc) };
+            try {
+                env->Invoke("FrameTypeOCL", AVSValue(ftArgs, 1));
+                printf("[FAIL] FrameType accepted outside a runtime filter\n");
+                ++g_failures;
+            } catch (const AvisynthError&) {
+                printf("[PASS] FrameType throws without current_frame\n");
+            }
+            ++g_cases;
+
+            // inside a runtime context (SetGlobalVar current_frame), it reads
+            // the frame prop; frames without the prop return 0
+            for (int n = 0; n < 3; ++n) {
+                env->SetGlobalVar("current_frame", AVSValue(n));
+                AVSValue rv;
+                try {
+                    rv = env->Invoke("FrameType", AVSValue(ftArgs, 1));
+                } catch (const AvisynthError& e) {
+                    printf("[FAIL] FrameType runtime invoke: %s\n", e.msg);
+                    ++g_failures; ++g_cases;
+                    continue;
+                }
+                int64_t got = rv.AsInt();
+                int64_t want = (n % 3) + 1;   // PropSource sets (n%3)+1
+                if (got != want) {
+                    printf("[FAIL] FrameType n=%d: got %lld want %lld\n",
+                           n, (long long)got, (long long)want);
+                    ++g_failures;
+                } else {
+                    printf("[PASS] FrameType n=%d -> %lld\n", n, (long long)got);
+                }
+                ++g_cases;
+            }
+        }
     }
 
     printf("\n=== KDeblockOCL: %d cases (%d frame checks), %d failures ===\n",

@@ -61,10 +61,11 @@ MV, scene change, static pRef0, thSAD=1 zero-weight degrain, unusable far
 slice), compared against an independent overlap model (upstream's unrounded
 16-bit `>>11` tail included).
 
-The 25 utility filters in `upstream/KTGMC/Kernel.cu` (for example
-`KRemoveGrain`, `KRepair`, `KGaussResize`, `KMerge*`, `KCopy`) have ported
-per-plane kernels in `ktgmc_simple.cl`, but this repository does not ship
-AviSynth+ host wrappers for them. See `docs/HOST_COVERAGE.md`.
+Five of the 25 utility filters in `upstream/KTGMC/Kernel.cu` ship as host
+wrappers (`KRemoveGrain`, `KRepair`, `KMerge`, `KMergeLuma`, `KMergeChroma`
+in `ktgmc_utility_avs.dll`). The remaining 20 (for example `KGaussResize`,
+`KCopy`) have ported per-plane kernels in `ktgmc_simple.cl` but no AviSynth+
+host wrappers. See `docs/HOST_COVERAGE.md`.
 
 ### KFM
 
@@ -215,7 +216,7 @@ compile and numeric verification.
 - **KFM host gaps**: the complete shipped/out-of-scope matrix is
   `docs/HOST_COVERAGE.md`. In short, `KAnalyzeStatic`, `KSwitchFlag`,
   `KFMSuperShow`, `KTelecine*`, `KDecombUCF*`, `KPatchCombe`/`KFMSwitch`,
-  `KFMPad`, `KFMDecimate`/`AssumeDevice`, `QPClip`/`ShowQP`/`FrameType` and the
+  `KFMPad`, `KFMDecimate`/`AssumeDevice`, `ShowQP` and the
   `KFM.cpp` debug/analysis family are intentionally not registered.
 - **64-bit atomics**: the three 64-bit-accumulator kernels of
   `kfm_decombeucf.cl` run as verbatim ulong-atomic kernels on devices with

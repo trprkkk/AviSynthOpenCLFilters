@@ -57,10 +57,11 @@ CPU ミラー、独立した Python golden で構成しています。
 degrain、使用不能な far スライス）で、上流の丸めなし 16-bit `>>11` tail
 まで含む独立オーバーラップモデルと比較しています。
 
-`upstream/KTGMC/Kernel.cu` の 25 個のユーティリティフィルタ
-（`KRemoveGrain`、`KRepair`、`KGaussResize`、`KMerge*`、`KCopy` など）は
-`ktgmc_simple.cl` に per-plane カーネルが移植済みですが、このリポジトリでは
-AviSynth+ ホストラッパーを同梱していません。`docs/HOST_COVERAGE.md` を参照。
+`upstream/KTGMC/Kernel.cu` の 25 個のユーティリティフィルタのうち、
+`KRemoveGrain`、`KRepair`、`KMerge`、`KMergeLuma`、`KMergeChroma` は
+`ktgmc_utility_avs.dll` として同梱しています。残り 20 個
+（`KGaussResize`、`KCopy` など）は per-plane カーネル移植済みですが
+AviSynth+ ホストラッパー未同梱です。`docs/HOST_COVERAGE.md` を参照。
 
 ### KFM
 
@@ -198,12 +199,13 @@ SUPER、OpenCL 3.0 報告・`-cl-std=CL1.2` で、`cl_compile_all.py` は 44/44
   `KMAnalyzeCheck2`、`KMVReplaceWithMV`、`MVReplaceWithKMV`、
   `KMPartialSuper` は未移植。`partial` 入力は拒否。
 - **KTGMC `Kernel.cu` ユーティリティ**: `KRemoveGrain`/`KRepair`/
-  `KGaussResize`/`KMerge*`/`KCopy` など 25 個は per-plane カーネル移植済み
-  だがホストラッパー未同梱。上流 CUDA KTGMC を使用。
+  `KGaussResize`/`KCopy` など 20 個は per-plane カーネル移植済み
+  だがホストラッパー未同梱（`KRemoveGrain`/`KRepair`/`KMerge*` は同梱済み）。
+  上流 CUDA KTGMC を使用。
 - **KFM ホスト側の未実装**: 完全な一覧は `docs/HOST_COVERAGE.md`。
   `KAnalyzeStatic`、`KSwitchFlag`、`KFMSuperShow`、`KTelecine*`、
   `KDecombUCF*`、`KPatchCombe`/`KFMSwitch`、`KFMPad`、
-  `KFMDecimate`/`AssumeDevice`、`QPClip`/`ShowQP`/`FrameType`、
+  `KFMDecimate`/`AssumeDevice`、`ShowQP`、
   `KFM.cpp` のデバッグ／解析系は意図的に未登録。
 - **64-bit atomic**: `kfm_decombeucf.cl` の 64-bit 累積 3 カーネルは、
   `cl_khr_int64_base_atomics` または OpenCL 2.0 以上のデバイスでは上流そのままの

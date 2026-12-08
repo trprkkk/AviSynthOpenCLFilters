@@ -100,9 +100,9 @@
 // (DEVIATIONS 3); every other upstream launch uses the OpenCL kernel
 // directly.  (QPClip / ShowQP / FrameType of upstream AddFuncDeblock are
 // separate host-only filters with no KDeblock device work — QPClip is a
-// props pass-through, ShowQP's one kernel kf_scale_qp exists in the .cl but
-// its frame assembly is a props viewer, FrameType is CPU-only — see GAPS at
-// the file bottom; they are NOT registered by this DLL.)
+// props pass-through.  ShowQP's one kernel kf_scale_qp exists in the .cl
+// but its frame assembly is a debug props viewer and stays out of scope
+// (HOST_COVERAGE.md); QPClip and FrameType ARE registered by this DLL.)
 //
 // UPSTREAM REGISTRATION (Deblock.cu AddFuncDeblock, verbatim):
 //   env->AddFunction("KDeblock",
@@ -200,13 +200,14 @@
 // them is a KDeblock device kernel; full matrix in docs/HOST_COVERAGE.md):
 //   - QPClip("c"): host-only QP carrier (copies the source's frame props onto
 //     a 2x2 Y8 frame and stores QPClipInfo in VideoInfo); no device kernel
-//     upstream.
+//     upstream. REGISTERED by this DLL (below).
 //   - ShowQP("c[nonb]b[dc]b"): QP-table viewer (kf_scale_qp exists in the
 //     .cl, ALG-VERIFIED, but the filter's frame assembly reads QP props and
 //     DrawTexts "No QP table ..." fallbacks; a debug view, not part of the
 //     KDeblock pipeline).
 //   - FrameType("c"): CPU-only run-time environment function (reads
-//     current_frame + the FrameType prop; no device work).
+//     current_frame + the FrameType prop; no device work). REGISTERED by
+//     this DLL (below).
 //
 // The plugin is a plain DLL exporting AvisynthPluginInit3 (no import lib);
 // it validates autoload + registration against the installed AviSynth+ 3.7.3
@@ -1192,6 +1193,119 @@ AVSValue __cdecl CreateKDeblockOCL(AVSValue args, void*, IScriptEnvironment* env
     return AVSValue();
 }
 
+// ---------------------------------------------------------------------------
+// QPClip + FrameType (upstream Deblock.cu, the remaining AddFuncDeblock
+// registrations; both are host-only with no device work)
+// ---------------------------------------------------------------------------
+
+// QPClipInfo (upstream Deblock.cu:17-50 verbatim): the QP carrier's clip
+// identity is smuggled through the VideoInfo audio fields — sample_type is
+// the 0x6180FDF8 tag and num_audio_samples holds the QPClipInfo pointer.
+struct QPClipInfo {
+    enum {
+        VERSION = 1,
+        MAGIC_KEY = 0x6180FDF8,
+    };
+    int nMagicKey;
+    int nVersion;
+
+    int imageWidth;
+    int imageHeight;
+
+    QPClipInfo(const VideoInfo& vi)
+        : nMagicKey(MAGIC_KEY)
+        , nVersion(VERSION)
+        , imageWidth(vi.width)
+        , imageHeight(vi.height) {}
+
+    static const QPClipInfo* GetParam(const VideoInfo& vi, IScriptEnvironment* env) {
+        if (vi.sample_type != MAGIC_KEY) {
+            env->ThrowError("Invalid source (sample_type signature does not match)");
+        }
+        const QPClipInfo* param = (const QPClipInfo*)(void*)vi.num_audio_samples;
+        if (param->nMagicKey != MAGIC_KEY) {
+            env->ThrowError("Invalid source (magic key does not match)");
+        }
+        return param;
+    }
+
+    static void SetParam(VideoInfo& vi, const QPClipInfo* param) {
+        vi.audio_samples_per_second = 0; // kill audio
+        vi.sample_type = MAGIC_KEY;
+        vi.num_audio_samples = (size_t)param;
+    }
+};
+
+// QPClip (upstream Deblock.cu:52-91 verbatim): per frame it allocates a
+// fresh dummy 2x2 Y8 frame (contents uninitialised, like upstream), copies
+// all frame props from the source frame, and carries the QPClipInfo in the
+// clip-level VideoInfo for downstream consumers (KDeblock reads the QP frame
+// props directly; ShowQP is out of scope, see HOST_COVERAGE.md).
+class QPClipOCL : public GenericVideoFilter {
+    QPClipInfo info;
+
+public:
+    QPClipOCL(PClip clip, IScriptEnvironment* env_)
+        : GenericVideoFilter(clip)
+        , info(vi) {
+        QPClipInfo::SetParam(vi, &info);
+
+        // フレームの中身はダミー (upstream comment: the frame body is a dummy)
+        vi.width = 2;
+        vi.height = 2;
+        vi.pixel_type = VideoInfo::CS_Y8;
+    }
+
+    PVideoFrame __stdcall GetFrame(int n, IScriptEnvironment* env_) {
+        PVideoFrame src = child->GetFrame(n, env_);
+        PVideoFrame dst = env_->NewVideoFrame(vi);
+        env_->copyFrameProps(src, dst);
+        return dst;
+    }
+
+    int __stdcall SetCacheHints(int cachehints, int frame_range) {
+        // upstream returns GetDeviceTypes(child) & (DEV_TYPE_CPU|DEV_TYPE_CUDA)
+        // for CACHE_GET_DEV_TYPE; on the OpenCL host the clips all share this
+        // plugin's one device queue, so only the MT mode applies.
+        if (cachehints == CACHE_GET_MTMODE)
+            return MT_NICE_FILTER;
+        return 0;
+    }
+
+    static AVSValue __cdecl Create(AVSValue args, void*, IScriptEnvironment* env) {
+        try {
+            return new QPClipOCL(args[0].AsClip(), env);
+        } catch (const std::exception& e) {
+            env->ThrowError("[QPClipOCL] %s", e.what());
+        }
+        return AVSValue();
+    }
+};
+
+// FrameType (upstream Deblock.cu:1918-1945 verbatim): run-time environment
+// function returning the int "FrameType" frame prop of the current frame
+// (0 when the prop is absent).  Outside a run-time filter it throws.
+static AVSValue __cdecl FrameTypeOCLFn(AVSValue args, void*, IScriptEnvironment* env) {
+    AVSValue clip = args[0];
+    PClip child = clip.AsClip();
+    VideoInfo vi = child->GetVideoInfo();
+
+    AVSValue cn = env->GetVarDef("current_frame");
+    if (!cn.IsInt())
+        env->ThrowError("FrameType: This filter can only be used within run-time filters");
+
+    int n = cn.AsInt();
+    n = std::min(std::max(n, 0), vi.num_frames - 1);
+
+    int error;
+    auto entry = env->propGetInt(env->getFramePropsRO(child->GetFrame(n, env)),
+                                 "FrameType", 0, &error);
+    if (!error) {
+        return (int)entry;
+    }
+    return 0;
+}
+
 // AviSynth+ linkage: the core passes the function-table pointer as the 2nd
 // argument of AvisynthPluginInit3 (no avisynth.lib import needed).
 const AVS_Linkage* AVS_linkage{ nullptr };
@@ -1208,6 +1322,12 @@ AvisynthPluginInit3(IScriptEnvironment* env, const AVS_Linkage* const vectors) {
         env->AddFunction("KDeblock",
                          "c[quality]i[str]f[thr]f[bratio]f[qpclip]c[qp]i[badap]b[sharp]b[show]i",
                          CreateKDeblockOCL, 0);
+        // the remaining AddFuncDeblock registrations (host-only, verbatim
+        // upstream signatures)
+        env->AddFunction("QPClipOCL", "c", QPClipOCL::Create, 0);
+        env->AddFunction("QPClip", "c", QPClipOCL::Create, 0);
+        env->AddFunction("FrameTypeOCL", "c", FrameTypeOCLFn, 0);
+        env->AddFunction("FrameType", "c", FrameTypeOCLFn, 0);
     } catch (const std::exception& e) {
         return e.what();
     }
