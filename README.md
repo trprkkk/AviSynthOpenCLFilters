@@ -21,7 +21,7 @@ Python golden for validation.
 - **33 verification runners** and **33 CPU mirrors**, wired into `make test`.
 - `make test` passes in the current tree; `lint` reports **44 checks / 0 failures**
   and the inventory audit reports `audit: OK`.
-- **10 Windows AviSynth+ host plugin DLLs** (7 KFM, 3 KTGMC).
+- **11 Windows AviSynth+ host plugin DLLs** (7 KFM, 4 KTGMC).
 - `ALG-VERIFIED` means a CPU mirror plus an independent Python golden agree;
   it is not by itself a claim that a kernel was executed on a device.
 - Device evidence is external to this checkout (`rig/` next to the repository;
@@ -29,7 +29,7 @@ Python golden for validation.
 
 | Family | Kernels | Status | Remaining caveats |
 |---|---:|---|---|
-| **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is covered by the headless P16 cases; the `Kernel.cu` utility filters and diagnostic helpers are not host-wrapped (`docs/HOST_COVERAGE.md`) |
+| **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is covered by the full P16 seam sweep; 20 of the 25 `Kernel.cu` utility filters and the diagnostic helpers are not host-wrapped (`docs/HOST_COVERAGE.md`) |
 | **KFM** | 66 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock and CombingAnalyze/DecombeUCF host plugins shipped | Host-only filters are listed with reasons in `docs/HOST_COVERAGE.md`; the 64-bit-accumulator kernels have a per-group-partials fallback for devices without 64-bit atomics |
 | **KNNEDI3** | 6 | All 6 device kernels ported and ALG-VERIFIED | Integer pixels and float bits are compared exactly; only NaN payload bits are exempt |
 | **AvsCUDA** | 43 | 18/18 device-kernel templates ported; 2 float Conditional reductions are RIG-COMPARED only | Sandbox goldens are bit-exact; the two device-side float reductions remain tolerance-based by design |
@@ -48,7 +48,9 @@ verification records.
 - 24 motion/super-sampling kernels in `ktgmc_motion.cl`.
 - The ordered block-search kernel in `ktgmc_search.cl`.
 - Host plugins: `KMSuperOCL`, `KMAnalyseOCL`, `KMCompensateOCL`,
-  `KMDegrain1OCL`, `KMDegrain2OCL`.
+  `KMDegrain1OCL`, `KMDegrain2OCL`, plus the Kernel.cu utility wrappers
+  `KRemoveGrainOCL`, `KRepairOCL`, `KMergeOCL`, `KMergeLumaOCL`,
+  `KMergeChromaOCL` (upstream-name aliases included).
 
 `KMDegrain` supports delta 1 and 2, matching the upstream shipped
 instantiations. `batch > 1` and `partial` input are rejected explicitly.
@@ -135,7 +137,7 @@ machine-specific paths.
 
 ### CMake and CTest
 
-CMake covers the optional OpenCL harnesses, GRunT (Windows only), all 10 host
+CMake covers the optional OpenCL harnesses, GRunT (Windows only), all 11 host
 plugins (KEdgeLevel, KTemporalNR, KDeband, MergeStatic, KNoiseClip, KDeblock,
 Analyze, KTGMC Super/Analyse/Compensate) and their headless verification
 exes, plus the Python test suite. CTest registers the 33 runners, the
@@ -153,7 +155,7 @@ to `main` and on pull requests:
   with `pocl-opencl-icd` so CTest also runs the 34 Python tests, the audit,
   the lint and the `ktgmc_cl_smoke` OpenCL compile check on a second,
   unrelated OpenCL implementation.
-- **Windows job**: full CMake build of all 10 host plugin DLLs and their
+- **Windows job**: full CMake build of all 11 host plugin DLLs and their
   verification exes against the AviSynth+ 3.7.3 headers and the Khronos
   OpenCL-SDK loader, then CTest. The runners expose no OpenCL platform, so
   the smoke test skips itself (exit 77, `SKIP_RETURN_CODE`); the host
@@ -206,8 +208,9 @@ compile and numeric verification.
 - **KTGMC diagnostic/convert filters**: `KMSuperCheck`, `KMAnalyzeCheck`,
   `KMAnalyzeCheck2`, `KMVReplaceWithMV`, `MVReplaceWithKMV` and
   `KMPartialSuper` are not ported; `partial` input is rejected.
-- **KTGMC `Kernel.cu` utility filters**: the 25 registrations such as
-  `KRemoveGrain`/`KRepair`/`KGaussResize`/`KMerge*`/`KCopy` have ported
+- **KTGMC `Kernel.cu` utility filters**: `KRemoveGrain`/`KRepair`/`KMerge*`
+  ship as host wrappers; the other 20 registrations such as
+  `KVerticalCleaner`/`KGaussResize`/`KMakeDiff`/`KLogic`/`KCopy` have ported
   per-plane kernels but no host wrappers; use upstream CUDA KTGMC for them.
 - **KFM host gaps**: the complete shipped/out-of-scope matrix is
   `docs/HOST_COVERAGE.md`. In short, `KAnalyzeStatic`, `KSwitchFlag`,

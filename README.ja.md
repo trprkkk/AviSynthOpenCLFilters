@@ -19,7 +19,7 @@ CPU ミラー、独立した Python golden で構成しています。
 - 検証ランナー **33 本**、CPU ミラー **33 本**。`make test` に接続済み
 - `make test` は現行ツリーで成功。lint は **44 checks / 0 failures**、
   inventory audit は `audit: OK`
-- Windows AviSynth+ ホストプラグイン DLL **10 個**（KFM 7、KTGMC 3）
+- Windows AviSynth+ ホストプラグイン DLL **11 個**（KFM 7、KTGMC 4）
 - `ALG-VERIFIED` は「CPU ミラーと独立 Python golden が一致した」という意味で、
   それ自体は実機で実行済みという証明ではありません
 - 実機検証の証拠はこのリポジトリの外（隣接する `rig/`）にあります。
@@ -27,8 +27,8 @@ CPU ミラー、独立した Python golden で構成しています。
 
 | ファミリ | カーネル数 | 状態 | 残っている注意点 |
 |---|---:|---|---|
-| **KTGMC** | 51 | コア motion パイプライン完成。KMSuper/KMAnalyse/KMCompensate/KMDegrain ホストプラグインを同梱 | 16-bit KMDegrain は headless の P16 ケースで検証済み。`Kernel.cu` のユーティリティ系と診断ヘルパはホスト未登録（`docs/HOST_COVERAGE.md`） |
-| **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock, CombingAnalyze/DecombeUCF のホストプラグインを同梱 | 未登録ホストの完全な一覧と理由は `docs/HOST_COVERAGE.md` |
+| **KTGMC** | 51 | コア motion パイプライン完成。KMSuper/KMAnalyse/KMCompensate/KMDegrain ホストプラグインを同梱 | 16-bit KMDegrain は P16 フル seam sweep で検証済み。`Kernel.cu` のユーティリティ 25 個のうち 20 個と診断ヘルパはホスト未登録（`docs/HOST_COVERAGE.md`） |
+| **KFM** | 66 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock, CombingAnalyze/DecombeUCF のホストプラグインを同梱 | 未登録ホストの完全な一覧と理由は `docs/HOST_COVERAGE.md`。64-bit 累積カーネルには 64-bit atomic 非対応デバイス向けフォールバックあり |
 | **KNNEDI3** | 6 | 6/6 カーネルを移植し ALG-VERIFIED | 整数ピクセルと float bit を厳密比較（NaN payload のみ除外） |
 | **AvsCUDA** | 43 | 18/18 テンプレートを移植。2 個の float Conditional は RIG-COMPARED のみ | sandbox golden は bit-exact。実機側の float reduction 2 個のみ設計上許容誤差 |
 | **masktools** | 6 | 5/5 CUDA テンプレートを移植。16-bit LUT collapse を意図的に再現 | 16-bit 多入力 LUT は上流の出荷フィルタでは到達不能。14-bit の古い記述に誤りがあった |
@@ -45,7 +45,9 @@ CPU ミラー、独立した Python golden で構成しています。
 - `ktgmc_motion.cl`: 24 個の motion / super-sampling カーネル
 - `ktgmc_search.cl`: 順序付きブロックサーチカーネル
 - ホストプラグイン: `KMSuperOCL`, `KMAnalyseOCL`, `KMCompensateOCL`,
-  `KMDegrain1OCL`, `KMDegrain2OCL`
+  `KMDegrain1OCL`, `KMDegrain2OCL`、および Kernel.cu ユーティリティの
+  `KRemoveGrainOCL`, `KRepairOCL`, `KMergeOCL`, `KMergeLumaOCL`,
+  `KMergeChromaOCL`（上流名エイリアス付き）
 
 `KMDegrain` は上流の出荷実装に合わせて delta 1/2 のみ対応します。
 `batch > 1` と `partial` 入力は明示的に拒否します。`limit` / `limitC` は
@@ -109,7 +111,7 @@ make test
 
 ### Windows ホストプラグイン
 
-10 個のプラグインビルドは `src/host/plugin/build_host_*.bat` を使います。
+11 個のプラグインビルドは `src/host/plugin/build_host_*.bat` を使います。
 共通の `src/host/plugin/build_env.bat` が以下を自動検出します。
 
 - Visual Studio 2019/2022/2026 を `vswhere.exe` で検出し、`vcvars64.bat` を実行
@@ -126,7 +128,7 @@ SDK の期待レイアウトと環境変数は `docs/WINDOWS_BUILD.md` を参照
 
 ### CMake / CTest
 
-CMake は OpenCL ホストハーネス、GRunT（Windows のみ）、全 10 ホストプラグイン
+CMake は OpenCL ホストハーネス、GRunT（Windows のみ）、全 11 ホストプラグイン
 （KEdgeLevel、KTemporalNR、KDeband、MergeStatic、KNoiseClip、KDeblock、
 Analyze、KTGMC Super/Analyse/Compensate）と各検証 exe、Python テストを
 対象にしています。CTest には 33 ランナー、inventory audit、任意の OpenCL
@@ -145,7 +147,7 @@ Windows では lint を CTest ではなく WSL/Git Bash か `make test` で実�
   audit、lint に加え、`ktgmc_cl_smoke` の OpenCL コンパイル確認を別系統の
   OpenCL 実装（PoCL）で実行します。
 - **Windows ジョブ**: AviSynth+ 3.7.3 ヘッダと Khronos OpenCL-SDK の
-  ローダーを使って全 10 ホストプラグイン DLL と検証 exe をフルビルドし、
+  ローダーを使って全 11 ホストプラグイン DLL と検証 exe をフルビルドし、
   CTest を実行します。ランナーには OpenCL プラットフォームが無いため
   smoke test は自己スキップ（終了コード 77、`SKIP_RETURN_CODE`）し、ホスト
   検証 exe はビルドのみ実行しません。デバイス実行は従来どおり rig の役割
