@@ -783,7 +783,13 @@ private:
                     def.push_back(verybigSAD_);
                 }
             }
-            scatterFrame(pDst, pitch, def.data(), (size_t)outFrameBytes_ / 4);
+            // count3 is the number of cl_ints (3 per VECTOR); scatterFrame
+            // takes VECTOR counts, so hand copyVectorsToFrame the int count
+            // directly — multiplying twice over-reads def 3x (an intermittent
+            // access violation once the read crosses into an unmapped page;
+            // found by the P16 seam sweep pulling an out-of-range MV frame).
+            copyVectorsToFrame(pDst, pitch, def.data(),
+                               (size_t)outFrameBytes_ / 4, 0);
             AVSMap* m = env_->getFramePropsRW(dst);
             env_->propSetInt(m, "KMVIsValid", 0, AVSPropAppendMode::PROPAPPENDMODE_REPLACE);
             return dst;
