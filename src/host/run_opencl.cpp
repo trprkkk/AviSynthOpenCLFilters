@@ -11,6 +11,9 @@
 // Build (from build dir): cmake .. && make ktgmc_opencl_host
 // Requires ocl-icd-opencl-dev (headers + loader) + a device ICD (vendor or
 // pocl-opencl-icd). Exit code 0 == all programs built.
+// Exit code 77 == no OpenCL platform/device available (CI convention: the
+// CMakeLists registers this test with SKIP_RETURN_CODE 77 so GPU-less CI
+// runners stay green while runners with an ICD get real compile coverage).
 // 1.2 API only; the 120 target keeps queue creation un-deprecated.
 #define CL_TARGET_OPENCL_VERSION 120
 #include <CL/cl.h>
@@ -64,7 +67,12 @@ int main(int argc, char** argv) {
 
     cl_uint nplat = 0;
     cl_int e = clGetPlatformIDs(0, nullptr, &nplat);
-    check(e, "clGetPlatformIDs");
+    // CL_PLATFORM_NOT_FOUND_KHR (-1001) or zero platforms: nothing to do on
+    // this runner (no ICD installed).  Skip, don't fail.
+    if (e != CL_SUCCESS || nplat == 0) {
+        std::printf("no OpenCL platform available; skipping smoke test\n");
+        return 77;
+    }
     std::vector<cl_platform_id> plats(nplat);
     clGetPlatformIDs(nplat, plats.data(), nullptr);
 
@@ -80,7 +88,10 @@ int main(int argc, char** argv) {
         }
         if (e == CL_SUCCESS && nd > 0) { dev = d; break; }
     }
-    if (!dev) { std::fprintf(stderr, "no OpenCL device found\n"); return 5; }
+    if (!dev) {
+        std::printf("no OpenCL device available; skipping smoke test\n");
+        return 77;
+    }
     clGetDeviceInfo(dev, CL_DEVICE_NAME, sizeof(name), name, nullptr);
     std::printf("device: %s\n", name);
 

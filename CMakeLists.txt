@@ -20,6 +20,8 @@ if(OpenCL_FOUND)
            COMMAND ktgmc_opencl_host
                    ${CMAKE_SOURCE_DIR}/src/opencl/ktgmc/kernels/ktgmc_simple.cl
                    ${CMAKE_SOURCE_DIR}/src/opencl/ktgmc/kernels/ktgmc_motion.cl)
+  # GPU-less runners (CI) exit 77 -> CTest skips instead of failing.
+  set_tests_properties(ktgmc_cl_smoke PROPERTIES SKIP_RETURN_CODE 77)
   # AvsCUDA Conditional rig harness (docs/RIG_HANDOFF_AVSCUDA_CONDITIONAL.md
   # §5): dispatches ka_sum_pixels_f32 / ka_sad_f32 per the §4.4 launch
   # contract and prints counter bits + f64 reference. Device-required, so no

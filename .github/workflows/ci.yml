@@ -1,0 +1,101 @@
+# CI: mirrors the two documented verification entry points.
+#
+#   linux   - `make test` (33 CPU runners + .cl lint + inventory audit), then a
+#             CMake build with PoCL so CTest also runs the 34 Python tests, the
+#             audit, the lint and the ktgmc_cl_smoke OpenCL compile check on a
+#             second, unrelated OpenCL implementation.
+#   windows - full CMake build of all 10 host plugin DLLs + verification exes
+#             (AviSynth+ 3.7.3 headers, Khronos OpenCL-SDK loader/import lib),
+#             then CTest (33 Python tests + audit; the OpenCL smoke test skips
+#             with exit 77 because these runners expose no OpenCL platform).
+#
+# Host verification exes are built but not executed here: they need an OpenCL
+# device, which is the rig's job (docs/RIG_HANDOFF_BRINGUP.md).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (make test + CMake/CTest + PoCL smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: make test (33 runners + lint + audit)
+        run: make test
+
+      - name: Install OpenCL (loader headers + PoCL CPU ICD)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ocl-icd-opencl-dev pocl-opencl-icd
+
+      - name: CMake configure + build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: CTest
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Windows (CMake all plugins + CTest)
+    runs-on: windows-latest
+    env:
+      AVISYNTH_TAG: v3.7.3
+      OPENCL_SDK_URL: https://github.com/KhronosGroup/OpenCL-SDK/releases/download/v2026.05.29/OpenCL-SDK-v2026.05.29-Win-x64.zip
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch AviSynth+ headers
+        shell: pwsh
+        run: |
+          curl.exe -L --retry 3 -o avs.tar.gz `
+            "https://github.com/AviSynth/AviSynthPlus/archive/refs/tags/$env:AVISYNTH_TAG.tar.gz"
+          tar -xzf avs.tar.gz
+          $h = Get-ChildItem -Recurse -Filter avisynth.h |
+               Where-Object { $_.FullName -match 'avs_core[\\/]include' } |
+               Select-Object -First 1
+          if (-not $h) { throw "avisynth.h not found in tarball" }
+          "AVISYNTH_INCLUDE_DIR=$($h.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Fetch OpenCL SDK
+        shell: pwsh
+        run: |
+          curl.exe -L --retry 3 -o ocl.zip "$env:OPENCL_SDK_URL"
+          Expand-Archive ocl.zip -DestinationPath oclsdk
+          $lib = Get-ChildItem -Recurse -Filter OpenCL.lib -Path oclsdk | Select-Object -First 1
+          if (-not $lib) { throw "OpenCL.lib not found in SDK zip" }
+          $root = (Split-Path (Split-Path $lib.FullName))
+          "OPENCL_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Disable Defender real-time scanning (link-exe lock race)
+        # The Python mirrors link ~30 small ref exes per run; Defender's
+        # on-access scan intermittently holds a fresh .exe so ld fails with
+        # "Permission denied".  Runners are ephemeral; non-admin stays a no-op.
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true 2>$null; exit 0
+
+      - name: CMake configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DAVISYNTH_INCLUDE_DIR="$env:AVISYNTH_INCLUDE_DIR" `
+            -DOpenCL_INCLUDE_DIR="$env:OPENCL_ROOT/include" `
+            -DOpenCL_LIBRARY="$env:OPENCL_ROOT/lib/OpenCL.lib"
+
+      - name: CMake build (all 10 host plugins + verification exes)
+        run: cmake --build build --config Release --parallel
+
+      - name: CTest
+        shell: pwsh
+        run: |
+          # Put the Khronos ICD loader on PATH so the smoke-test exe can load
+          # OpenCL.dll; with no vendor ICD installed it exits 77 -> skip.
+          $env:PATH = "$env:OPENCL_ROOT/bin;$env:PATH"
+          ctest --test-dir build -C Release --output-on-failure
