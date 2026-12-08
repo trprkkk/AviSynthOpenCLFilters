@@ -1037,41 +1037,60 @@ int main(int argc, char** argv) {
     }
 
     // ---- KCFieldDiff ----
-    {
+    // Pass 0 runs the device's direct 64-bit-atomic path; pass 1 forces the
+    // per-group-partials fallback (KFMOCL_U64_FORCE_FALLBACK=1).  Both passes
+    // validate against the same CPU model, so a green fallback pass proves
+    // the no-atomics path is bit-identical (integer sums are order-free).
+    for (int fbp = 0; fbp <= 1; ++fbp) {
+        SetEnvironmentVariableA("KFMOCL_U64_FORCE_FALLBACK", fbp ? "1" : nullptr);
         struct F { const char* n; int pt; };
         F fmts[] = { { "YV12", VideoInfo::CS_YV12 }, { "YV16", VideoInfo::CS_YV16 },
                      { "YV24", VideoInfo::CS_YV24 },
                      { "YUV420P16", VideoInfo::CS_YUV420P16 } };
         for (auto& f : fmts) {
             char tag[128];
-            sprintf(tag, "KCFieldDiff %s defaults", f.n);
+            sprintf(tag, "KCFieldDiff %s defaults%s", f.n, fbp ? " [fb]" : "");
             report(testFieldDiff(env, f.pt, K_NOISY, 3, true, false), tag);
-            sprintf(tag, "KCFieldDiff %s nt0 chroma=false alias", f.n);
+            sprintf(tag, "KCFieldDiff %s nt0 chroma=false alias%s", f.n, fbp ? " [fb]" : "");
             report(testFieldDiff(env, f.pt, K_COMBED, 0, false, true), tag);
         }
     }
+    SetEnvironmentVariableA("KFMOCL_U64_FORCE_FALLBACK", nullptr);
 
     // ---- KCFrameDiffDup ----
-    {
+    // (uses the same kfm_decombeucf program; dual-pass like KCFieldDiff)
+    for (int fbp = 0; fbp <= 1; ++fbp) {
+        SetEnvironmentVariableA("KFMOCL_U64_FORCE_FALLBACK", fbp ? "1" : nullptr);
         struct F { const char* n; int pt; };
         F fmts[] = { { "YV12", VideoInfo::CS_YV12 }, { "YV16", VideoInfo::CS_YV16 },
                      { "YV24", VideoInfo::CS_YV24 },
                      { "YUV420P16", VideoInfo::CS_YUV420P16 } };
         for (auto& f : fmts) {
             char tag[128];
-            sprintf(tag, "KCFrameDiffDup %s bs32 defaults", f.n);
+            sprintf(tag, "KCFrameDiffDup %s bs32 defaults%s", f.n, fbp ? " [fb]" : "");
             report(testFrameDiffDup(env, f.pt, K_NOISY, true, 32, false), tag);
-            sprintf(tag, "KCFrameDiffDup %s bs16 chroma=false alias", f.n);
+            sprintf(tag, "KCFrameDiffDup %s bs16 chroma=false alias%s", f.n, fbp ? " [fb]" : "");
             report(testFrameDiffDup(env, f.pt, K_COMBED, false, 16, true), tag);
-            sprintf(tag, "KCFrameDiffDup %s bs8", f.n);
+            sprintf(tag, "KCFrameDiffDup %s bs8%s", f.n, fbp ? " [fb]" : "");
             report(testFrameDiffDup(env, f.pt, K_SMOOTH, true, 8, false), tag);
         }
     }
+    SetEnvironmentVariableA("KFMOCL_U64_FORCE_FALLBACK", nullptr);
 
     // ---- KAnalyzeNoise ----
-    report(testAnalyzeNoise(env, K_NOISY, false, false), "KAnalyzeNoise staged noisy");
-    report(testAnalyzeNoise(env, K_COMBED, true, false), "KAnalyzeNoise superclip combed");
-    report(testAnalyzeNoise(env, K_SMOOTH, false, true), "KAnalyzeNoise alias");
+    // (dual-pass like KCFieldDiff: the 4 u64 NoiseResult values are checked
+    // against the CPU model in both passes)
+    for (int fbp = 0; fbp <= 1; ++fbp) {
+        SetEnvironmentVariableA("KFMOCL_U64_FORCE_FALLBACK", fbp ? "1" : nullptr);
+        char tag[128];
+        sprintf(tag, "KAnalyzeNoise staged noisy%s", fbp ? " [fb]" : "");
+        report(testAnalyzeNoise(env, K_NOISY, false, false), tag);
+        sprintf(tag, "KAnalyzeNoise superclip combed%s", fbp ? " [fb]" : "");
+        report(testAnalyzeNoise(env, K_COMBED, true, false), tag);
+        sprintf(tag, "KAnalyzeNoise alias%s", fbp ? " [fb]" : "");
+        report(testAnalyzeNoise(env, K_SMOOTH, false, true), tag);
+    }
+    SetEnvironmentVariableA("KFMOCL_U64_FORCE_FALLBACK", nullptr);
 
     // ---- KFMSuper ----
     {

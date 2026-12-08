@@ -63,6 +63,14 @@ inline const char* buildOptions() {
     return "-cl-std=CL1.2 -cl-fp32-correctly-rounded-divide-sqrt";
 }
 
+// True when the device compiles 64-bit atomic_add/atomic_cmpxchg: the
+// cl_khr_int64_base_atomics extension is present, or the device implements
+// OpenCL >= 2.0 where 64-bit base atomics are core.  Drivers may accept the
+// atomics without listing the extension (the RTX 2060 SUPER rig does, see
+// kfm_decombeucf.cl), but listing it is the only portable signal for 1.2
+// devices; the version check covers everything >= 2.0.
+bool deviceHasInt64BaseAtomics(cl_device_id dev);
+
 // ---------------------------------------------------------------------------
 // Context: one device (GPU preferred), one context, one in-order queue.
 // ---------------------------------------------------------------------------
@@ -161,8 +169,11 @@ private:
 class Program {
 public:
     // `px_bytes` 1 -> -DPX=uchar -DPX_MAX=255, 2 -> -DPX=ushort -DPX_MAX=65535.
+    // `extra_options` (may be null) is appended verbatim, e.g. capability
+    // defines like -DKDUC_U64_ATOMIC; it MUST be constant per device because
+    // the registry key is (unit_name + extra, px_bytes).
     Program(Context& ctx, const std::string& unit_name, const std::string& source,
-            int px_bytes);
+            int px_bytes, const char* extra_options = nullptr);
     ~Program();
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;
@@ -177,14 +188,16 @@ private:
 };
 
 // Programs registry (HOST_CONTRACT §1 discipline, extensible to further
-// kernel units): key (unit name, px bytes) -> built program.  Building the
-// same unit twice at both PX instantiations is exactly the contract.
+// kernel units): key (unit name + extra options, px bytes) -> built program.
+// Building the same unit twice at both PX instantiations is exactly the
+// contract.
 class ProgramRegistry {
 public:
     static ProgramRegistry& instance();
     // Builds (or returns cached) program for `unit_name`/`px_bytes`.
     Program& get(Context& ctx, const std::string& unit_name,
-                 const std::string& source, int px_bytes);
+                 const std::string& source, int px_bytes,
+                 const char* extra_options = nullptr);
 
 private:
     std::map<std::pair<std::string, int>, std::unique_ptr<Program>> programs_;

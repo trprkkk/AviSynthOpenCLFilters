@@ -158,7 +158,13 @@
 // kf_block_sum_max, kf_analyze_noise, kf_analyze_diff — every one of which
 // has an ALG-VERIFIED OpenCL twin (kfm_combinganalyze.cl / kfm_decombeucf.cl);
 // KCombeMask and KRemoveCombe run their upstream CPU twins in host staging
-// (DEVIATIONS 3/4).  The remaining CombingAnalyze/DecombeUCF kernels
+// (DEVIATIONS 3/4).  The three 64-bit-accumulator kernels of that set
+// (kf_calculate_field_diff / kf_analyze_noise / kf_analyze_diff) additionally
+// have per-group-partials `_ng` fallbacks for devices without 64-bit atomics;
+// the host picks the variant per device (kducU64Fallback above), the verifier
+// requires bit-identical outputs from both paths, and KFMOCL_U64_FORCE_
+// FALLBACK=1 forces the fallback on capable devices for that sweep.
+// The remaining CombingAnalyze/DecombeUCF kernels
 // (kf_copy_first, kf_combe_to_flag, kf_sum_box3x3, kf_binary_flag,
 // kf_temporal_soften, kf_remove_combe2, kf_bilinear_h/v) belong to KSwitchFlag /
 // KFMSuperShow / KRemoveCombe's CPU path — see GAPS at the file bottom.
@@ -319,6 +325,38 @@ struct FMCount {
 
 int nblocks(int a, int b) { return (a + b - 1) / b; }
 
+// ---------------------------------------------------------------------------
+// 64-bit atomic capability (kfm_decombeucf.cl).
+//
+// The three ulong-accumulator kernels (kf_calculate_field_diff,
+// kf_analyze_noise, kf_analyze_diff) are compiled from the direct upstream
+// transcription only when the device compiles 64-bit atomics
+// (cl_khr_int64_base_atomics extension or OpenCL >= 2.0 device version).
+// Otherwise the per-group-partials `_ng` fallback kernels run and the host
+// sums the partials: integer addition is order-independent, so the two paths
+// are bit-identical (the verifier runs both and requires exact equality).
+//
+// KFMOCL_U64_FORCE_FALLBACK=1 selects the fallback on capable devices too,
+// which is exactly how the verifier exercises the fallback on a rig whose
+// only device has 64-bit atomics.
+// ---------------------------------------------------------------------------
+bool kducForceU64Fallback() {
+    // read per call (no static): the verifier flips the variable between
+    // passes inside one process; getenv cost is negligible next to a dispatch
+    const char* v = std::getenv("KFMOCL_U64_FORCE_FALLBACK");
+    return v && *v && std::strcmp(v, "0") != 0;
+}
+
+bool kducU64Fallback(Context& ctx) {
+    return kducForceU64Fallback() || !oclhost::deviceHasInt64BaseAtomics(ctx.device());
+}
+
+// Program build options for the kfm_decombeucf unit: the direct ulong-atomic
+// kernels only exist when the device compiles them (see above).
+const char* kducProgramOptions(Context& ctx) {
+    return kducU64Fallback(ctx) ? nullptr : "-DKDUC_U64_ATOMIC";
+}
+
 // upstream KFMFilterBase.cu scaleParam (verbatim)
 int scaleParam(float thresh, int pixelBits) {
     return (int)(thresh * (1 << (pixelBits - 8)) + 0.5f);
@@ -353,6 +391,31 @@ struct Plane {
     }
     cl_mem mem() const { return buf.mem(); }
 };
+
+// Zero-initialised per-group-partials buffer for one `_ng` dispatch.  The
+// grid is the same one dispatch2DLocal*/Offset launches for the direct
+// kernel (local 32x16; a y work offset does not change the group count), so
+// the slot count is ceil(w/32) * ceil(h/16) per plane, `slots` u64s each.
+Plane allocPartials(Program& prog, Context& ctx, int groups, int slots) {
+    Plane p;
+    p.alloc(ctx, groups * slots, 1, 8);
+    cl_kernel k = prog.kernel("kf_init_uint64");
+    oclhost::set_arg(k, 0, p.mem());
+    oclhost::set_arg(k, 1, groups * slots);
+    oclhost::dispatch1D(ctx, k, groups * slots);
+    return p;
+}
+
+// Read one `_ng` partials buffer back and sum it slot-wise: out[slot] gets
+// the sum over all groups.  Integer addition is order-independent, so the
+// totals are bit-identical to the direct atomic accumulation.
+void sumPartials(Plane& partials, int groups, int slots,
+                 unsigned long long* out) {
+    std::vector<unsigned long long> p((size_t)groups * slots, 0);
+    partials.buf.read(p.data(), 0, p.size() * sizeof(unsigned long long));
+    for (int s = 0; s < slots; ++s) out[s] = 0;
+    for (size_t i = 0; i < p.size(); ++i) out[i % slots] += p[i];
+}
 
 Context& sharedContext() {
     static Context ctx;  // thread-safe magic static; one device/queue per process
@@ -1396,7 +1459,7 @@ public:
     Program& program() {
         return oclhost::ProgramRegistry::instance().get(
             sharedContext(), "kfm_decombeucf", kfm_decombeucf_cl_src,
-            vi.ComponentSize());
+            vi.ComponentSize(), kducProgramOptions(sharedContext()));
     }
 
     // upstream CalcFieldDiff: one ulong sum over the (chroma-extended) frame
@@ -1410,27 +1473,33 @@ public:
         const int w = vi.width, h = vi.height;
         const int wUV = w >> logUVx, hUV = h >> logUVy;
         const int px = vi.ComponentSize();
+        const bool fb = kducU64Fallback(ctx);
 
+        unsigned long long raw = 0;
         Plane sum;
-        sum.alloc(ctx, 1, 1, 8);
-        {
-            cl_kernel k = prog.kernel("kf_init_uint64");
-            oclhost::set_arg(k, 0, sum.mem());
-            oclhost::set_arg(k, 1, 1);
-            oclhost::dispatch1D(ctx, k, 1);
+        if (!fb) {
+            sum.alloc(ctx, 1, 1, 8);
+            {
+                cl_kernel k = prog.kernel("kf_init_uint64");
+                oclhost::set_arg(k, 0, sum.mem());
+                oclhost::set_arg(k, 1, 1);
+                oclhost::dispatch1D(ctx, k, 1);
+            }
         }
 
         // per plane: stage the mirror ring (+-2 rows) and launch the gated
-        // CalcCombe sum through a +2-row work offset (DEVIATION 5)
-        fieldDiffPlane(prog, sum, src, PLANAR_Y, w, h, px, stage_, stage16_);
+        // CalcCombe sum through a +2-row work offset (DEVIATION 5).  In
+        // fallback mode each call returns its plane total (no atomics).
+        raw += fieldDiffPlane(prog, sum, src, PLANAR_Y, w, h, px, stage_, stage16_);
         if (chroma) {
-            fieldDiffPlane(prog, sum, src, PLANAR_U, wUV, hUV, px, stage_, stage16_);
-            fieldDiffPlane(prog, sum, src, PLANAR_V, wUV, hUV, px, stage_, stage16_);
+            raw += fieldDiffPlane(prog, sum, src, PLANAR_U, wUV, hUV, px, stage_, stage16_);
+            raw += fieldDiffPlane(prog, sum, src, PLANAR_V, wUV, hUV, px, stage_, stage16_);
         }
-        ctx.finish();
 
-        unsigned long long raw = 0;
-        sum.buf.read(&raw, 0, sizeof(raw));
+        if (!fb) {
+            ctx.finish();
+            sum.buf.read(&raw, 0, sizeof(raw));
+        }
         return raw;
     }
 
@@ -1443,9 +1512,11 @@ public:
     }
 
 private:
-    void fieldDiffPlane(Program& prog, Plane& sum, PVideoFrame& src, int plane,
-                        int width, int height, int px,
-                        std::vector<uint8_t>& st8, std::vector<uint16_t>& st16) {
+    // Returns the plane's field-diff total in fallback mode (0 in direct
+    // mode, where the accumulation happens in the device-side `sum` buffer).
+    unsigned long long fieldDiffPlane(Program& prog, Plane& sum, PVideoFrame& src, int plane,
+                                      int width, int height, int px,
+                                      std::vector<uint8_t>& st8, std::vector<uint16_t>& st16) {
         Context& ctx = sharedContext();
         // stage the plane with a +-2-row mirror ring; the buffer's row j holds
         // the padded row j (real row j-2), so the kernel's (y-2)..(y+2) taps
@@ -1463,6 +1534,26 @@ private:
             padded.buf.write(st16.data(), 0, padded.bytes());
         }
 
+        if (kducU64Fallback(ctx)) {
+            // per-group partials + host sum (no 64-bit atomics required);
+            // same grid + offset as the direct dispatch
+            const int groups = nblocks(width, 32) * nblocks(height, 16);
+            Plane partials = allocPartials(prog, ctx, groups, 1);
+            cl_kernel k = prog.kernel("kf_calculate_field_diff_ng");
+            int a = 0;
+            oclhost::set_arg(k, a++, padded.mem());
+            oclhost::set_arg(k, a++, nt6);
+            oclhost::set_arg(k, a++, width);
+            oclhost::set_arg(k, a++, height + 2);  // guard-defeat (DEVIATION 5)
+            oclhost::set_arg(k, a++, pitchPx);
+            oclhost::set_arg(k, a++, partials.mem());
+            oclhost::dispatch2DLocalOffset(ctx, k, 0, 2, width, height, 32, 16);
+            ctx.finish();
+            unsigned long long tot[1] = { 0 };
+            sumPartials(partials, groups, 1, tot);
+            return tot[0];
+        }
+
         cl_kernel k = prog.kernel("kf_calculate_field_diff");
         int a = 0;
         oclhost::set_arg(k, a++, padded.mem());
@@ -1472,6 +1563,7 @@ private:
         oclhost::set_arg(k, a++, pitchPx);
         oclhost::set_arg(k, a++, sum.mem());
         oclhost::dispatch2DLocalOffset(ctx, k, 0, 2, width, height, 32, 16);
+        return 0;
     }
 
     std::vector<uint8_t> stage_;
@@ -1514,7 +1606,7 @@ public:
     Program& program() {
         return oclhost::ProgramRegistry::instance().get(
             sharedContext(), "kfm_decombeucf", kfm_decombeucf_cl_src,
-            vi.ComponentSize());
+            vi.ComponentSize(), kducProgramOptions(sharedContext()));
     }
 
     // upstream CalcFrameDiff: returns argmax(subAbs + sumSig * 4)
@@ -1701,7 +1793,8 @@ public:
 
     Program& program() {
         return oclhost::ProgramRegistry::instance().get(
-            sharedContext(), "kfm_decombeucf", kfm_decombeucf_cl_src, 1);
+            sharedContext(), "kfm_decombeucf", kfm_decombeucf_cl_src, 1,
+            kducProgramOptions(sharedContext()));
     }
 
     PVideoFrame __stdcall GetFrame(int n, IScriptEnvironment* env_) {
@@ -1811,6 +1904,26 @@ private:
         stagePlane<uint8_t>(st8_, n2->GetReadPtr(plane), n2->GetPitch(plane), width, height);
         p2.buf.write(st8_.data(), 0, p2.bytes());
 
+        if (kducU64Fallback(ctx)) {
+            const int groups = nblocks(width, 32) * nblocks(height, 16);
+            Plane partials = allocPartials(prog, ctx, groups, 4);
+            cl_kernel kf = prog.kernel("kf_analyze_noise_ng");
+            int a = 0;
+            oclhost::set_arg(kf, a++, partials.mem());
+            oclhost::set_arg(kf, a++, p0.mem());
+            oclhost::set_arg(kf, a++, p1.mem());
+            oclhost::set_arg(kf, a++, p2.mem());
+            oclhost::set_arg(kf, a++, width);
+            oclhost::set_arg(kf, a++, height);
+            oclhost::set_arg(kf, a++, width);
+            oclhost::dispatch2DLocal(ctx, kf, width, height, 32, 16);
+            ctx.finish();
+            unsigned long long tot[4] = { 0, 0, 0, 0 };
+            sumPartials(partials, groups, 4, tot);
+            result.buf.write(tot, 0, 4 * sizeof(unsigned long long));
+            return;
+        }
+
         cl_kernel k = prog.kernel("kf_analyze_noise");
         int a = 0;
         oclhost::set_arg(k, a++, result.mem());
@@ -1857,6 +1970,25 @@ private:
                        f1f->GetReadPtr(plane) + (size_t)(j + vshift) * f1f->GetPitch(plane),
                        width);
             p1.buf.write(st8_.data(), 0, p1.bytes());
+        }
+
+        if (kducU64Fallback(ctx)) {
+            const int groups = nblocks(width, 32) * nblocks(height, 16);
+            Plane partials = allocPartials(prog, ctx, groups, 2);
+            cl_kernel kf = prog.kernel("kf_analyze_diff_ng");
+            int a = 0;
+            oclhost::set_arg(kf, a++, partials.mem());
+            oclhost::set_arg(kf, a++, p0.mem());
+            oclhost::set_arg(kf, a++, p1.mem());
+            oclhost::set_arg(kf, a++, width);
+            oclhost::set_arg(kf, a++, height + 2);  // guard-defeat (DEVIATION 5)
+            oclhost::set_arg(kf, a++, width);
+            oclhost::dispatch2DLocalOffset(ctx, kf, 0, 2, width, height, 32, 16);
+            ctx.finish();
+            unsigned long long tot[2] = { 0, 0 };
+            sumPartials(partials, groups, 2, tot);
+            result.buf.write(tot, 0, 2 * sizeof(unsigned long long));
+            return;
         }
 
         cl_kernel k = prog.kernel("kf_analyze_diff");

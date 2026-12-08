@@ -190,7 +190,8 @@ void SvmBuffer::read(void* host, size_t offset, size_t bytes) const {
 // Program
 // ---------------------------------------------------------------------------
 Program::Program(Context& ctx, const std::string& unit_name, const std::string& source,
-                 int px_bytes) : ctx_(&ctx), unit_name_(unit_name) {
+                 int px_bytes, const char* extra_options)
+                : ctx_(&ctx), unit_name_(unit_name) {
     const char* px = (px_bytes == 1) ? "uchar" : (px_bytes == 2 ? "ushort" : nullptr);
     const char* pxmax = (px_bytes == 1) ? "255" : (px_bytes == 2 ? "65535" : nullptr);
     if (!px) throw Error("unsupported -DPX instantiation: " + std::to_string(px_bytes));
@@ -202,6 +203,7 @@ Program::Program(Context& ctx, const std::string& unit_name, const std::string& 
     if (e != CL_SUCCESS || !program_) throw Error("clCreateProgramWithSource failed: " + std::to_string(e));
 
     std::string opts = std::string(buildOptions()) + " -DPX=" + px + " -DPX_MAX=" + pxmax;
+    if (extra_options && *extra_options) opts += std::string(" ") + extra_options;
     cl_device_id dev = ctx.device();
     e = clBuildProgram(program_, 1, &dev, opts.c_str(), nullptr, nullptr);
     if (e != CL_SUCCESS) {
@@ -239,14 +241,35 @@ ProgramRegistry& ProgramRegistry::instance() {
 }
 
 Program& ProgramRegistry::get(Context& ctx, const std::string& unit_name,
-                              const std::string& source, int px_bytes) {
-    auto key = std::make_pair(unit_name, px_bytes);
+                              const std::string& source, int px_bytes,
+                              const char* extra_options) {
+    std::string keyed_name = unit_name;
+    if (extra_options && *extra_options) keyed_name += std::string("|") + extra_options;
+    auto key = std::make_pair(keyed_name, px_bytes);
     auto it = programs_.find(key);
     if (it != programs_.end()) return *it->second;
-    auto p = std::make_unique<Program>(ctx, unit_name, source, px_bytes);
+    auto p = std::make_unique<Program>(ctx, keyed_name, source, px_bytes, extra_options);
     Program& ref = *p;
     programs_.emplace(std::move(key), std::move(p));
     return ref;
+}
+
+bool deviceHasInt64BaseAtomics(cl_device_id dev) {
+    size_t n = 0;
+    if (clGetDeviceInfo(dev, CL_DEVICE_EXTENSIONS, 0, nullptr, &n) == CL_SUCCESS && n > 0) {
+        std::string ext(n, '\0');
+        if (clGetDeviceInfo(dev, CL_DEVICE_EXTENSIONS, n, &ext[0], nullptr) == CL_SUCCESS) {
+            if (ext.find("cl_khr_int64_base_atomics") != std::string::npos) return true;
+        }
+    }
+    // OpenCL >= 2.0: 64-bit base atomics are core.
+    char ver[128] = {0};
+    if (clGetDeviceInfo(dev, CL_DEVICE_VERSION, sizeof(ver), ver, nullptr) == CL_SUCCESS) {
+        int major = 0, minor = 0;
+        if (std::sscanf(ver, "OpenCL %d.%d", &major, &minor) == 2 && major >= 2)
+            return true;
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------

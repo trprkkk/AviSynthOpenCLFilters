@@ -52,8 +52,19 @@
  *
  * Atomics: OpenCL-2.0-style atomic_add/atomic_max; the 64-bit adds are
  * additionally covered by cl_khr_int64_base_atomics for OpenCL 1.2 devices.
- * // RIG-VERIFY: devices with neither need a per-group-partials + host-sum
- * fallback (not implemented); the single-group test path is unaffected.
+ * The three 64-bit-add kernels (calculate_field_diff, analyze_noise,
+ * analyze_diff) exist in two variants:
+ *   - the direct kernels (verbatim upstream) compiled only when the host
+ *     passes -DKDUC_U64_ATOMIC, i.e. when the device reports
+ *     cl_khr_int64_base_atomics or an OpenCL >= 2.0 device version;
+ *   - per-group-partials fallbacks (suffix _ng, always compiled): each
+ *     work-group stores its reduced value into its own partials slot (one
+ *     writer per slot, no atomics), and the host sums the slots.  Integer
+ *     sums are order-independent, so the fallback is bit-identical to the
+ *     direct path; the verifier runs both and requires exact equality.
+ * The pragma below is guarded: enabling an unsupported extension is a build
+ * error on devices that genuinely lack it, which would also break the _ng
+ * fallback build.
  * // Device-confirmed 2026-10-28 (rig/dev_kfm2.py): 64-bit ulong atomic adds
  * // work on the rig although cl_khr_int64_base_atomics /
  * // cl_khr_int64_extended_atomics are absent from its extension string —
@@ -62,7 +73,9 @@
  * Status: // ALG-VERIFIED (python/run_kfm_decombeucf.py) vs
  *   sim/kfm_decombeucf_ref.cpp.
  */
+#if defined(cl_khr_int64_base_atomics)
 #pragma OPENCL EXTENSION cl_khr_int64_base_atomics : enable
+#endif
 
 #define KDUC_X 32
 #define KDUC_Y 16
@@ -81,6 +94,10 @@ __kernel void kf_init_uint64(__global ulong *sum, int length) {
     }
 }
 
+/* Direct (verbatim upstream) kernels: only built with -DKDUC_U64_ATOMIC.
+ * The _ng fallbacks at the bottom of this file replace them on devices
+ * without 64-bit atomics. */
+#ifdef KDUC_U64_ATOMIC
 /* Upstream kl_calculate_field_diff.  ptr = unpadded origin of a +-2-row padded
  * plane; width/height/pitch in pixels.  Local size MUST be 32x16. */
 __kernel void kf_calculate_field_diff(__global const PX *ptr, int nt,
@@ -116,6 +133,7 @@ __kernel void kf_calculate_field_diff(__global const PX *ptr, int nt,
         atomic_add(sum, (ulong)sbuf[0]);
     }
 }
+#endif /* KDUC_U64_ATOMIC */
 
 /* Upstream kl_init_block_sum (+ explicit length; upstream launches exactly N).
  * sumAbs/sumSig hold blocks_w*blocks_h cells at row stride block_pitch. */
@@ -205,6 +223,7 @@ __kernel void kf_block_sum_max(__global const int *sumAbs,
     }
 }
 
+#ifdef KDUC_U64_ATOMIC
 /* Upstream kl_analyze_noise (8-bit only upstream: vpixel_t = uchar4). */
 __kernel void kf_analyze_noise(__global ulong *result,
                                __global const uchar *src0,
@@ -249,7 +268,9 @@ __kernel void kf_analyze_noise(__global ulong *result,
         atomic_add(&result[3], (ulong)sbuf[3 * KDUC_THREADS]);
     }
 }
+#endif /* KDUC_U64_ATOMIC */
 
+#ifdef KDUC_U64_ATOMIC
 /* Upstream kl_analyze_diff (8-bit only upstream: vpixel_t = uchar4).
  * f0/f1 = unpadded origins of +-2-row padded planes.  Local size 32x16. */
 __kernel void kf_analyze_diff(__global ulong *result,
@@ -300,5 +321,154 @@ __kernel void kf_analyze_diff(__global ulong *result,
     if (tid == 0) {
         atomic_add(&result[0], (ulong)sbuf[0 * KDUC_THREADS]);
         atomic_add(&result[1], (ulong)sbuf[1 * KDUC_THREADS]);
+    }
+}
+#endif /* KDUC_U64_ATOMIC */
+
+/* ---- Per-group-partials fallbacks (_ng) -----------------------------------
+ * Same bodies as the direct kernels above; the single final atomic_add per
+ * work-group becomes a plain store into that group's own partials slots (one
+ * writer per slot, no atomics of any width).  Group gid owns
+ * partials[gid*NSLOT .. gid*NSLOT+NSLOT).  The host launches the exact same
+ * grid (dispatch2DLocal or dispatch2DLocalOffset with local 32x16), reads
+ * the slots back and sums them: integer addition is order-independent, so
+ * the totals are bit-identical to the direct path.  These variants are
+ * ALWAYS compiled so a
+ * capable device can run both paths and require exact equality (the verifier
+ * sets KFMOCL_U64_FORCE_FALLBACK=1 for the fallback sweep).
+ * ------------------------------------------------------------------------ */
+
+/* 1 slot per group.  Local size MUST be 32x16, same grid as the direct
+ * kernel (the host passes height + 2 with a +2 y offset, DEVIATION 5). */
+__kernel void kf_calculate_field_diff_ng(__global const PX *ptr, int nt,
+                                         int width, int height, int pitch,
+                                         __global ulong *partials) {
+    __local int sbuf[KDUC_THREADS];
+    int x = get_global_id(0);
+    int y = get_global_id(1);
+    int tid = get_local_id(0) + get_local_id(1) * KDUC_X;
+
+    int tmpsum = 0;
+    if (x < width && y < height) {
+        int s0 = ptr[x + (y - 2) * pitch];
+        int s1 = ptr[x + (y - 1) * pitch];
+        int s2 = ptr[x + (y + 0) * pitch];
+        int s3 = ptr[x + (y + 1) * pitch];
+        int s4 = ptr[x + (y + 2) * pitch];
+        int combe = calc_combe_5tap(s0, s1, s2, s3, s4);
+        tmpsum = (combe > nt) ? combe : 0;
+    }
+
+    sbuf[tid] = tmpsum;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (int s = KDUC_THREADS / 2; s > 0; s >>= 1) {
+        if (tid < s) {
+            sbuf[tid] += sbuf[tid + s];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (tid == 0) {
+        size_t gid = (size_t)get_group_id(1) * get_num_groups(0)
+                   + get_group_id(0);
+        partials[gid] = (ulong)sbuf[0];
+    }
+}
+
+/* 4 slots per group.  Same grid as the direct kernel. */
+__kernel void kf_analyze_noise_ng(__global ulong *partials,
+                                  __global const uchar *src0,
+                                  __global const uchar *src1,
+                                  __global const uchar *src2,
+                                  int width, int height, int pitch) {
+    __local int sbuf[4 * KDUC_THREADS];
+    int x = get_global_id(0);
+    int y = get_global_id(1);
+    int tid = get_local_id(0) + get_local_id(1) * KDUC_X;
+
+    int v0 = 0, v1 = 0, v2 = 0, v3 = 0;
+    if (x < width && y < height) {
+        int a = src0[y * pitch + x];
+        int b = src1[y * pitch + x];
+        int c = src2[y * pitch + x];
+        v0 = abs(a - 128);
+        v1 = abs(b - 128);
+        v2 = abs(b - a);
+        v3 = abs(c - b);
+    }
+
+    sbuf[0 * KDUC_THREADS + tid] = v0;
+    sbuf[1 * KDUC_THREADS + tid] = v1;
+    sbuf[2 * KDUC_THREADS + tid] = v2;
+    sbuf[3 * KDUC_THREADS + tid] = v3;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (int s = KDUC_THREADS / 2; s > 0; s >>= 1) {
+        if (tid < s) {
+            sbuf[0 * KDUC_THREADS + tid] += sbuf[0 * KDUC_THREADS + tid + s];
+            sbuf[1 * KDUC_THREADS + tid] += sbuf[1 * KDUC_THREADS + tid + s];
+            sbuf[2 * KDUC_THREADS + tid] += sbuf[2 * KDUC_THREADS + tid + s];
+            sbuf[3 * KDUC_THREADS + tid] += sbuf[3 * KDUC_THREADS + tid + s];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (tid == 0) {
+        size_t gid = ((size_t)get_group_id(1) * get_num_groups(0)
+                    + get_group_id(0)) * 4;
+        partials[gid + 0] = (ulong)sbuf[0 * KDUC_THREADS];
+        partials[gid + 1] = (ulong)sbuf[1 * KDUC_THREADS];
+        partials[gid + 2] = (ulong)sbuf[2 * KDUC_THREADS];
+        partials[gid + 3] = (ulong)sbuf[3 * KDUC_THREADS];
+    }
+}
+
+/* 2 slots per group.  Same grid + offset as the direct kernel. */
+__kernel void kf_analyze_diff_ng(__global ulong *partials,
+                                 __global const uchar *f0,
+                                 __global const uchar *f1,
+                                 int width, int height, int pitch) {
+    __local int sbuf[2 * KDUC_THREADS];
+    int x = get_global_id(0);
+    int y = get_global_id(1);
+    int tid = get_local_id(0) + get_local_id(1) * KDUC_X;
+
+    int s0 = 0, s1 = 0;
+    if (x < width && y < height) {
+        int a = f0[x + (y - 2) * pitch];
+        int b = f0[x + (y - 1) * pitch];
+        int c = f0[x + (y + 0) * pitch];
+        int d = f0[x + (y + 1) * pitch];
+        int e = f0[x + (y + 2) * pitch];
+        s0 = calc_combe_5tap(a, b, c, d, e);
+
+        if (y & 1) {
+            a = f0[x + (y - 2) * pitch];
+            b = f1[x + (y - 1) * pitch];
+            c = f0[x + (y + 0) * pitch];
+            d = f1[x + (y + 1) * pitch];
+            e = f0[x + (y + 2) * pitch];
+        } else {
+            a = f1[x + (y - 2) * pitch];
+            b = f0[x + (y - 1) * pitch];
+            c = f1[x + (y + 0) * pitch];
+            d = f0[x + (y + 1) * pitch];
+            e = f1[x + (y + 2) * pitch];
+        }
+        s1 = calc_combe_5tap(a, b, c, d, e);
+    }
+
+    sbuf[0 * KDUC_THREADS + tid] = s0;
+    sbuf[1 * KDUC_THREADS + tid] = s1;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    for (int s = KDUC_THREADS / 2; s > 0; s >>= 1) {
+        if (tid < s) {
+            sbuf[0 * KDUC_THREADS + tid] += sbuf[0 * KDUC_THREADS + tid + s];
+            sbuf[1 * KDUC_THREADS + tid] += sbuf[1 * KDUC_THREADS + tid + s];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+    if (tid == 0) {
+        size_t gid = ((size_t)get_group_id(1) * get_num_groups(0)
+                    + get_group_id(0)) * 2;
+        partials[gid + 0] = (ulong)sbuf[0 * KDUC_THREADS];
+        partials[gid + 1] = (ulong)sbuf[1 * KDUC_THREADS];
     }
 }
