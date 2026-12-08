@@ -83,7 +83,19 @@ ATOMIC_FUNCS
 #define atomic_add(p, v) (__sync_fetch_and_add((p), (v)))
 /* 64-bit base atomics (cl_khr_int64_base_atomics call shape; parse-only). */
 #define atom_add(p, v) (__sync_fetch_and_add((p), (v)))
-static int atomic_max(__global int* p, int v){ return __sync_fetch_and_max(p,v);}
+/* GCC has no __sync_fetch_and_max builtin (only add/sub/and/or/xor/nand/cas),
+ * so the lint implements the atomic_max call shape as a CAS loop.  Parse-and-
+ * compile only: the lint never executes the kernels.  (Newer GCC defaults to
+ * C23, where an implicit builtin declaration is a hard error.) */
+static int atomic_max(__global int* p, int v){
+    int old = *p;
+    while (old < v) {
+        int prev = __sync_val_compare_and_swap(p, old, v);
+        if (prev == old) break;
+        old = prev;
+    }
+    return old;
+}
 /* Parse-only stubs for the float-atomic CAS loop in
  * avscuda_conditional_rig.cl (never executed; the real device code uses
  * true bit-reinterpretation and hardware CAS). */

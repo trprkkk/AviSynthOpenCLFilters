@@ -84,7 +84,10 @@ jobs:
       - name: CMake configure
         shell: pwsh
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+          # No -G pin: the windows-latest image ships whatever VS is current
+          # (VS2022 today, VS2026 later) and CMake picks its default VS
+          # generator; -A x64 forces the 64-bit arch.
+          cmake -S . -B build -A x64 `
             -DAVISYNTH_INCLUDE_DIR="$env:AVISYNTH_INCLUDE_DIR" `
             -DOpenCL_INCLUDE_DIR="$env:OPENCL_ROOT/include" `
             -DOpenCL_LIBRARY="$env:OPENCL_ROOT/lib/OpenCL.lib"
