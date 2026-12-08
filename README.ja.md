@@ -1,5 +1,7 @@
 # AviSynthOpenCLFilters
 
+[![CI](https://github.com/trprkkk/AviSynthOpenCLFilters/actions/workflows/ci.yml/badge.svg)](https://github.com/trprkkk/AviSynthOpenCLFilters/actions/workflows/ci.yml)
+
 [English README](README.md)
 
 NVIDIA CUDA 向けに書かれた
@@ -48,8 +50,10 @@ CPU ミラー、独立した Python golden で構成しています。
 `KMDegrain` は上流の出荷実装に合わせて delta 1/2 のみ対応します。
 `batch > 1` と `partial` 入力は明示的に拒否します。`limit` / `limitC` は
 上流 CUDA と同じく解析のみで適用しません。16-bit 経路は、検証器の P16
-compensate と zero-weight degrain1/degrain2 ケースで、上流の丸めなし
-16-bit `>>11` tail まで含む独立オーバーラップモデルと比較しています。
+フル sweep（zero-motion / zero-weight の既知解に加え、8-bit の全ホスト
+シーム: 無効 MV、scene change、static pRef0、thSAD=1 の zero-weight
+degrain、使用不能な far スライス）で、上流の丸めなし 16-bit `>>11` tail
+まで含む独立オーバーラップモデルと比較しています。
 
 `upstream/KTGMC/Kernel.cu` の 25 個のユーティリティフィルタ
 （`KRemoveGrain`、`KRepair`、`KGaussResize`、`KMerge*`、`KCopy` など）は
@@ -131,6 +135,22 @@ smoke test、POSIX では bash ベースの `.cl` lint が登録されます。�
 Windows では lint を CTest ではなく WSL/Git Bash か `make test` で実行して
 ください。
 
+### CI
+
+`.github/workflows/ci.yml` が `main` への push と pull request のたびに、
+両方の検証入口を実行します。
+
+- **Linux ジョブ**: `make test`（33 ランナー + lint + audit）の後、
+  `pocl-opencl-icd` で CMake ビルドを行い、CTest で 34 個の Python テスト、
+  audit、lint に加え、`ktgmc_cl_smoke` の OpenCL コンパイル確認を別系統の
+  OpenCL 実装（PoCL）で実行します。
+- **Windows ジョブ**: AviSynth+ 3.7.3 ヘッダと Khronos OpenCL-SDK の
+  ローダーを使って全 10 ホストプラグイン DLL と検証 exe をフルビルドし、
+  CTest を実行します。ランナーには OpenCL プラットフォームが無いため
+  smoke test は自己スキップ（終了コード 77、`SKIP_RETURN_CODE`）し、ホスト
+  検証 exe はビルドのみ実行しません。デバイス実行は従来どおり rig の役割
+  です（`docs/RIG_HANDOFF_BRINGUP.md`）。
+
 埋め込みカーネルヘッダは複数の隣接 raw string literal に分割され、VS2022
 19.44 ツールセット（単一リテラル 16 KB 制限）でも VS2026 と同じプラグインを
 ビルドできます。バッチと CMake は `src/host/plugin/embed_cl.py` を共有します。
@@ -183,6 +203,12 @@ SUPER、OpenCL 3.0 報告・`-cl-std=CL1.2` で、`cl_compile_all.py` は 44/44
   `KDecombUCF*`、`KPatchCombe`/`KFMSwitch`、`KFMPad`、
   `KFMDecimate`/`AssumeDevice`、`QPClip`/`ShowQP`/`FrameType`、
   `KFM.cpp` のデバッグ／解析系は意図的に未登録。
+- **64-bit atomic**: `kfm_decombeucf.cl` の 64-bit 累積 3 カーネルは、
+  `cl_khr_int64_base_atomics` または OpenCL 2.0 以上のデバイスでは上流そのままの
+  ulong atomic カーネルで動作し、それ以外では work-group ごとの部分和＋ホスト側
+  合計のフォールバックで動作します。検証器は両経路の出力が bit 一致することを
+  要求し、`KFMOCL_U64_FORCE_FALLBACK=1` で対応デバイスでもフォールバックを
+  強制できます。
 - **KDeblock の検証範囲**: core golden は `quality 0/1/2`。デフォルトの
   `quality=3` は core golden に含まれず、ホスト側 sweep は 0/1/2/6、merge は
   1..6。QP 定数モードは rig のみ。ホストは `quality` が 0..6 の外なら拒否する。

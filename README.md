@@ -1,5 +1,7 @@
 # AviSynthOpenCLFilters
 
+[![CI](https://github.com/trprkkk/AviSynthOpenCLFilters/actions/workflows/ci.yml/badge.svg)](https://github.com/trprkkk/AviSynthOpenCLFilters/actions/workflows/ci.yml)
+
 [日本語版 README](README.ja.md)
 
 Vendor-agnostic **OpenCL** re-implementations of video filters originally written
@@ -15,7 +17,7 @@ Python golden for validation.
 
 ## Current status
 
-- **169 OpenCL kernels** across five families.
+- **172 OpenCL kernels** across five families.
 - **33 verification runners** and **33 CPU mirrors**, wired into `make test`.
 - `make test` passes in the current tree; `lint` reports **44 checks / 0 failures**
   and the inventory audit reports `audit: OK`.
@@ -28,7 +30,7 @@ Python golden for validation.
 | Family | Kernels | Status | Remaining caveats |
 |---|---:|---|---|
 | **KTGMC** | 51 | Core motion pipeline complete; KMSuper/KMAnalyse/KMCompensate/KMDegrain host plugins shipped | 16-bit KMDegrain is covered by the headless P16 cases; the `Kernel.cu` utility filters and diagnostic helpers are not host-wrapped (`docs/HOST_COVERAGE.md`) |
-| **KFM** | 63 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock and CombingAnalyze/DecombeUCF host plugins shipped | Host-only filters are listed with reasons in `docs/HOST_COVERAGE.md` |
+| **KFM** | 66 | KDeband, KEdgeLevel, KTemporalNR, MergeStatic, KNoiseClip, KDeblock and CombingAnalyze/DecombeUCF host plugins shipped | Host-only filters are listed with reasons in `docs/HOST_COVERAGE.md`; the 64-bit-accumulator kernels have a per-group-partials fallback for devices without 64-bit atomics |
 | **KNNEDI3** | 6 | All 6 device kernels ported and ALG-VERIFIED | Integer pixels and float bits are compared exactly; only NaN payload bits are exempt |
 | **AvsCUDA** | 43 | 18/18 device-kernel templates ported; 2 float Conditional reductions are RIG-COMPARED only | Sandbox goldens are bit-exact; the two device-side float reductions remain tolerance-based by design |
 | **masktools** | 6 | 5/5 CUDA templates ported; the 16-bit LUT collapse is transcribed and pinned | The 16-bit multi-input paths are unreachable in the shipped upstream filter; the 14-bit documentation had a stale statement |
@@ -51,9 +53,11 @@ verification records.
 `KMDegrain` supports delta 1 and 2, matching the upstream shipped
 instantiations. `batch > 1` and `partial` input are rejected explicitly.
 `limit`/`limitC` follow the upstream CUDA behavior: they are parsed but not
-applied. The 16-bit path is exercised by the verifier's P16 compensate and
-zero-weight degrain1/degrain2 cases, which compare against an independent
-overlap model (upstream's unrounded 16-bit `>>11` tail included).
+applied. The 16-bit path is exercised by the verifier's full P16 sweep: the
+zero-motion / zero-weight known answers plus every 8-bit host seam (invalid
+MV, scene change, static pRef0, thSAD=1 zero-weight degrain, unusable far
+slice), compared against an independent overlap model (upstream's unrounded
+16-bit `>>11` tail included).
 
 The 25 utility filters in `upstream/KTGMC/Kernel.cu` (for example
 `KRemoveGrain`, `KRepair`, `KGaussResize`, `KMerge*`, `KCopy`) have ported
@@ -140,6 +144,22 @@ inventory audit, the optional OpenCL smoke test and (on POSIX) the bash-based
 but not registered as CTest cases. On Windows, run the lint through WSL/Git
 Bash or `make test` rather than CTest.
 
+### CI
+
+`.github/workflows/ci.yml` runs both verification entry points on every push
+to `main` and on pull requests:
+
+- **Linux job**: `make test` (33 runners + lint + audit), then a CMake build
+  with `pocl-opencl-icd` so CTest also runs the 34 Python tests, the audit,
+  the lint and the `ktgmc_cl_smoke` OpenCL compile check on a second,
+  unrelated OpenCL implementation.
+- **Windows job**: full CMake build of all 10 host plugin DLLs and their
+  verification exes against the AviSynth+ 3.7.3 headers and the Khronos
+  OpenCL-SDK loader, then CTest. The runners expose no OpenCL platform, so
+  the smoke test skips itself (exit 77, `SKIP_RETURN_CODE`); the host
+  verification exes are built but not executed — device execution remains
+  the rig's job (`docs/RIG_HANDOFF_BRINGUP.md`).
+
 The embedded kernel headers are emitted as several adjacent raw-string
 literals so the VS2022 19.44 toolset (16 KB single-literal limit) can build
 the same plugins as VS2026; the batch scripts and CMake share
@@ -194,6 +214,12 @@ compile and numeric verification.
   `KFMSuperShow`, `KTelecine*`, `KDecombUCF*`, `KPatchCombe`/`KFMSwitch`,
   `KFMPad`, `KFMDecimate`/`AssumeDevice`, `QPClip`/`ShowQP`/`FrameType` and the
   `KFM.cpp` debug/analysis family are intentionally not registered.
+- **64-bit atomics**: the three 64-bit-accumulator kernels of
+  `kfm_decombeucf.cl` run as verbatim ulong-atomic kernels on devices with
+  `cl_khr_int64_base_atomics` or OpenCL >= 2.0, and as per-group-partials
+  fallbacks (host-side sum) elsewhere; the verifier requires bit-identical
+  outputs from both paths, and `KFMOCL_U64_FORCE_FALLBACK=1` forces the
+  fallback for that sweep.
 - **KDeblock coverage**: the core golden covers `quality 0/1/2`; the default
   `quality=3` is not in the core golden, host-level sweeps cover 0/1/2/6, and
   merge covers 1..6. The QP constant mode is covered by the rig, not by the

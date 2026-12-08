@@ -63,7 +63,7 @@ pattern; **bold** = the file's main perf consideration.
 | kfm_filterbase.cl (19) | 1:1; `kf_copy(_2plane)` 3-D batch | contiguous | padh/padv border geometry is a RIG seam (host contract). No local use. |
 | kfm_deblock.cl (11) | 1 thread/px(+block helpers) | contiguous rows; 8×8 block DCT traffic | Scalar port of uchar4 CUDA (lanes independent ⇒ identical, §4). Host mirror-pad seam (header). The 2 sharpen kernels graduated in from kfm_deblock_rig.cl (deleted; texture-precision gap closed/accepted 2026-10-28 — RIG_HANDOFF_KDEBLOCK.md). |
 | kfm_combinganalyze.cl (15) | 1:1 except 2 census trees (§1) | contiguous; census reads 4 combe planes | Trees: `sbuf[512*3]` int = 6 KB local, 2×(1+8+1) barriers; **one global atomic per group per field, skipped when 0** — good shape. |
-| kfm_decombeucf.cl (7) | 1:1 except 4 trees (§1) | contiguous; ±2-row padded reads | Local: 2 KB / 2 KB / 8 KB / 4 KB — small. u64 atomics via `cl_khr_int64_base_atomics` (+ 2.0-style spelling): **emulated/slow on some HW, and a portability seam** (file's own RIG-VERIFY note). Per-group single atomic — good shape. |
+| kfm_decombeucf.cl (10) | 1:1 except 4 trees (§1) | contiguous; ±2-row padded reads | Local: 2 KB / 2 KB / 8 KB / 4 KB — small. u64 atomics via `cl_khr_int64_base_atomics` (+ 2.0-style spelling) on capable devices; devices without them run the always-compiled `_ng` per-group-partials fallbacks (host-side slot sum, bit-identical). Per-group single atomic — good shape. |
 | kfm_deband/edgelevel/mergestatic/noiseclip/temporalnr (12 total) | 1 thread/px, 2-D | contiguous | Pure elementwise stencils/copies. No constraints. |
 | avscuda_merge.cl (4) | 1:1 | contiguous | Scalar ports of uchar4/ushort4/float4 CUDA (§4). |
 | avscuda_filters.cl (4) | 1:1, in-place | contiguous | Same scalarisation. No atomics, no local use. |
@@ -88,9 +88,10 @@ order-exact (no correctness concern); this is purely about contention:
    blocks fire). Data-dependent; fine when sparse.
 4. **Per-group single add/max** (tree then one atomic): all §1 tree kernels
    (rig, combing census, decombeucf). Good shape; keep.
-5. **u64 atomics**: decombeucf `atomic_add(ulong)` via extension. Function +
-   speed both vary by device — the file's own RIG-VERIFY note covers the
-   fallback gap.
+5. **u64 atomics**: decombeucf `atomic_add(ulong)` via extension on capable
+   devices; the `_ng` per-group-partials fallbacks (host-side sum) cover the
+   rest. The fallback costs one extra finish + readback per plane and is
+   only selected when the device lacks 64-bit atomics.
 
 ## 4. Vectorization notes
 

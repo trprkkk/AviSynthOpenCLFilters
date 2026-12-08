@@ -22,7 +22,7 @@ findings a rig must act on, and the order to do things in.
 
 ## 0. TL;DR
 
-- **169 OpenCL kernels** across 5 families: avscuda 43, kfm 63, ktgmc 51,
+- **172 OpenCL kernels** across 5 families: avscuda 43, kfm 66, ktgmc 51,
   masktools 6, nnedi3 6.
 - **33 verification runners** (`python/run_*.py`) + **33 CPU mirrors**
   (`sim/*.cpp`) wired into `make test`. Current state: **34 PASS, 0 FAIL**;

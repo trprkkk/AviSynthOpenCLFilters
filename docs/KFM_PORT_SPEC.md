@@ -359,8 +359,13 @@ Upstream's warp-shuffle `dev_reduce`/`dev_reduceN` trees become full
 `__local` halving trees (int add/max are associative and commutative, so
 every tree shape is value-identical); the `+=`/`atomicAdd`/`atomicMax`
 accumulation onto init values is preserved, including the 64-bit result
-accumulators (`// RIG-VERIFY`: needs `cl_khr_int64_base_atomics` or OpenCL
-2.0 atomics on device; the 32×16 reduce kernels require local size 32×16).
+accumulators (the three ulong-atomic kernels are compiled only when the host
+passes `-DKDUC_U64_ATOMIC`, i.e. on devices with `cl_khr_int64_base_atomics`
+or an OpenCL >= 2.0 device version; devices without either run the
+always-compiled `_ng` per-group-partials fallbacks whose slots the host sums
+— integer sums are order-independent, so the two paths are bit-identical,
+and the host verifier runs both passes; the 32×16 reduce kernels require
+local size 32×16).
 Together with `kf_noise_clip`, all 8 DecombeUCF.cu device kernels are
 ported — only the multi-clip host pipelines (`KDecombUCF*`) remain.
 `// ALG-VERIFIED` via `python/run_kfm_decombeucf.py` (810 cases: CPU
