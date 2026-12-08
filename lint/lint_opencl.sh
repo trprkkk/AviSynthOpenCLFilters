@@ -10,6 +10,11 @@
 # Usage:  lint/lint_opencl.sh  [file.cl ...]   (default: all src/opencl/**/*.cl)
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+# Run from the repository root: the default file list and any explicitly
+# passed kernel paths are resolved relative to the repo, not the caller's
+# cwd (CTest invokes this from the build directory).
+cd "$root"
 shim="$here/oc_shim.h"
 CC="${CC:-gcc}"
 tmp="$(mktemp -d)"
